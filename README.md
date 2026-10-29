@@ -54,6 +54,27 @@ curl -X POST -H 'Content-Type: application/json' \
 
 Повторная отправка того же прогона (сборка + платформа + конфигурация) вернёт `409` с `run_id` уже сохранённого прогона.
 
+## Имитатор CI
+
+Вместо настоящего CI данные генерирует имитатор: 30 сборок × 4 платформы, ~40 тестов, с подложенными проблемами (регрессия, нестабильный тест, падение только на одной платформе).
+
+```sh
+make run        # в одном терминале
+make emulate    # в другом: отправить отчёты
+make emulate ARGS="-builds 5 -start 31 -platforms PC,PS5 -seed 7"
+```
+
+| Флаг | По умолчанию | Назначение |
+|---|---|---|
+| `-url` | `http://localhost:8080` | Адрес сервиса |
+| `-project`, `-branch`, `-config` | `SpaceRacer`, `main`, `Development` | Проект, ветка, конфигурация |
+| `-builds`, `-start` | `30`, `1` | Сколько сборок и с какого номера |
+| `-platforms` | `PC,PS5,XboxSeries,Switch` | Платформы через запятую |
+| `-seed` | `42` | Одинаковый seed — одинаковые данные |
+| `-delay` | `0` | Пауза между отчётами, например `200ms` |
+
+Повторный запуск безопасен: уже принятые прогоны получат ответ 409, и имитатор продолжит работу.
+
 ## Страницы
 
 | Путь | Что показывает |
@@ -69,6 +90,7 @@ curl -X POST -H 'Content-Type: application/json' \
 | `make run` | `go run ./cmd/server` | Запустить сервис локально |
 | `make up` | `docker compose up -d --build` | Поднять всё в Docker |
 | `make down` | `docker compose down` | Остановить контейнеры |
+| `make emulate` | `go run ./cmd/ci-emulator` | Наполнить сервис данными через имитатор CI |
 | `make reset-db` | `docker compose down -v && docker compose up -d db` | Удалить данные БД и поднять заново |
 | `make test` | `go test ./...` | Тесты (без БД) |
 | `make test-integration` | `TEST_DATABASE_URL=… go test -count=1 ./...` | Тесты, включая репозиторий на настоящей БД (нужен `make db`) |
@@ -89,11 +111,13 @@ curl -X POST -H 'Content-Type: application/json' \
 
 ```
 cmd/server/              точка входа, сборка зависимостей
+cmd/ci-emulator/         имитатор CI (CLI)
 internal/domain/         сущности и бизнес-правила
 internal/usecase/        сценарии и порты (интерфейсы хранилища)
 internal/adapter/httpapi JSON API для CI
 internal/adapter/web     HTML-страницы
 internal/adapter/postgres  репозитории на SQL
+internal/emulator/       генератор отчётов для имитатора
 internal/infra/          конфиг, подключение к БД и миграции, HTTP-сервер
 migrations/              SQL-миграции (встраиваются в бинарник)
 web/                     шаблоны и CSS (встраиваются в бинарник)

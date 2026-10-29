@@ -3,7 +3,7 @@
 -include .env
 export
 
-.PHONY: db run up down reset-db test test-integration lint
+.PHONY: db run up down reset-db emulate test test-integration lint
 
 db: ## Поднять PostgreSQL
 	docker compose up -d --wait db
@@ -20,6 +20,10 @@ down: ## Остановить контейнеры
 reset-db: ## Удалить данные БД и поднять её заново
 	docker compose down -v
 	docker compose up -d --wait db
+
+# Флаги имитатора можно передать так: make emulate ARGS="-builds 5 -seed 7"
+emulate: ## Наполнить сервис данными через имитатор CI
+	go run ./cmd/ci-emulator $(ARGS)
 
 test: ## Тесты
 	go test ./...
