@@ -1,5 +1,25 @@
 {{define "content"}}
-<h1>Сборки</h1>
+<div class="page-head">
+  <h1>Сборки</h1>
+  <p class="muted">{{if .Filtered}}Найдено{{else}}Всего{{end}}: {{.Total}}</p>
+</div>
+
+<form class="filters" method="get" action="/builds">
+  <label>Проект
+    <select name="project">
+      <option value="">Все проекты</option>
+      {{range .Projects}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Value}}</option>{{end}}
+    </select>
+  </label>
+  <label>Ветка
+    <select name="branch">
+      <option value="">Все ветки</option>
+      {{range .Branches}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Value}}</option>{{end}}
+    </select>
+  </label>
+  <button type="submit" class="btn">Показать</button>
+  {{if .Filtered}}<a class="btn btn-ghost" href="/builds">Сбросить</a>{{end}}
+</form>
 
 {{if .Builds}}
 <div class="table-wrap">
@@ -18,18 +38,29 @@
     <tbody>
       {{range .Builds}}
       <tr>
-        <td class="num"><strong>#{{.Number}}</strong></td>
+        <td class="num"><a class="strong" href="{{.URL}}">#{{.Number}}</a></td>
         <td>{{.Project}}</td>
         <td><code>{{.Branch}}</code></td>
         <td class="nowrap">{{.CreatedAt}}</td>
         <td>{{.Platforms}}</td>
         <td class="num">{{.Passed}}/{{.Total}}</td>
-        <td><span class="badge badge-{{.Verdict.Class}}">{{.Verdict.Label}}</span></td>
+        <td>{{template "verdict" .Verdict}}</td>
       </tr>
       {{end}}
     </tbody>
   </table>
 </div>
+
+{{with .Pagination}}{{if gt .PageCount 1}}
+<nav class="pagination" aria-label="Страницы">
+  {{if .PrevURL}}<a class="btn btn-ghost" href="{{.PrevURL}}" rel="prev">← Назад</a>{{else}}<span class="btn btn-ghost disabled">← Назад</span>{{end}}
+  <span class="muted">Страница {{.Page}} из {{.PageCount}}</span>
+  {{if .NextURL}}<a class="btn btn-ghost" href="{{.NextURL}}" rel="next">Вперёд →</a>{{else}}<span class="btn btn-ghost disabled">Вперёд →</span>{{end}}
+</nav>
+{{end}}{{end}}
+
+{{else if .Filtered}}
+<p class="empty">По выбранным фильтрам сборок нет. <a href="/builds">Показать все</a></p>
 {{else}}
 <p class="empty">Сборок пока нет. Они появятся, когда CI пришлёт первый отчёт на <code>POST /api/v1/reports</code>.</p>
 {{end}}

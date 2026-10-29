@@ -25,8 +25,14 @@ type IngestResult struct {
 	Verdict domain.Verdict
 }
 
-// Execute считает сводку и вердикт прогона и сохраняет отчёт.
+// Execute проверяет отчёт, считает сводку и вердикт прогона и сохраняет его.
+// Некорректный отчёт отклоняется с *domain.ValidationError до обращения к БД.
 func (uc *IngestReport) Execute(ctx context.Context, rep domain.Report) (IngestResult, error) {
+	if err := rep.Validate(); err != nil {
+		return IngestResult{}, err
+	}
+	rep = rep.Normalized()
+
 	summary := domain.Summarize(rep.Results)
 	analysis := domain.RunAnalysis{
 		Summary: summary,

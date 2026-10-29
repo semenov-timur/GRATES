@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
+	// Встраивает базу часовых поясов в бинарник: в минимальном
+	// Docker-образе её нет, и APP_TIMEZONE иначе не загрузился бы.
+	_ "time/tzdata"
 
 	"grates/internal/adapter/httpapi"
 	"grates/internal/adapter/postgres"
@@ -56,15 +58,26 @@ func run() error {
 	// Слои связываются снаружи внутрь: репозиторий → сценарии → адаптеры.
 	store := postgres.NewStore(pool)
 	ingest := usecase.NewIngestReport(store)
-	listBuilds := usecase.NewListBuilds(store)
+	pageUseCases := webui.UseCases{
+		ListBuilds:     usecase.NewListBuilds(store),
+		GetBuild:       usecase.NewGetBuild(store),
+		GetRun:         usecase.NewGetRun(store),
+		GetTestHistory: usecase.NewGetTestHistory(store),
+	}
 
 	api := httpapi.NewHandler(ingest, log)
-	pages, err := webui.NewHandler(web.Assets, listBuilds, time.Local, log)
+	pages, err := webui.NewHandler(web.Assets, pageUseCases, cfg.Location, log)
 	if err != nil {
 		return err
 	}
 
-	srv := server.New(cfg.HTTPAddr, server.NewRouter(pool, log, api, pages), log)
+	// Порядок важен: журнал снаружи, чтобы в него попал и ответ 500 от Recover.
+	handler := server.Chain(server.NewRouter(pool, log, api, pages),
+		server.LogRequests(log),
+		server.Recover(log),
+		server.LimitBody(cfg.MaxReportBytes),
+	)
+	srv := server.New(cfg.HTTPAddr, handler, log)
 	if err := srv.Run(ctx); err != nil {
 		return err
 	}

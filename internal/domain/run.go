@@ -102,3 +102,13 @@ func (e *RunExistsError) Error() string {
 func (e *RunExistsError) Is(target error) bool {
 	return target == ErrRunExists
 }
+
+// Test — автотест проекта; имя уникально в пределах проекта.
+type Test struct {
+	ID      int64
+	Project string
+	Name    string
+}
+
+// ErrNotFound — запрошенная сборка, прогон или тест не существует.
+var ErrNotFound = errors.New("не найдено")

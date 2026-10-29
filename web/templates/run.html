@@ -1,0 +1,50 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>{{.Platform}} · {{.Config}} {{template "verdict" .Verdict}}</h1>
+    <p class="muted">Прогон сборки <a href="{{.BuildURL}}">#{{.Number}}</a> · {{.Project}} · <code>{{.Branch}}</code></p>
+  </div>
+</div>
+
+<section class="panel">
+  <dl class="meta">
+    <div><dt>Начат</dt><dd>{{.StartedAt}}</dd></div>
+    <div><dt>Завершён</dt><dd>{{.FinishedAt}}</dd></div>
+    <div><dt>Длительность</dt><dd>{{.Duration}}</dd></div>
+    <div><dt>Получен сервисом</dt><dd>{{.ReceivedAt}}</dd></div>
+  </dl>
+  {{template "counts" .Summary}}
+  {{template "bar" .Summary}}
+</section>
+
+<section>
+  <h2>Результаты</h2>
+  <nav class="tabs" aria-label="Фильтр по статусу">
+    {{range .Tabs}}
+    <a href="{{.URL}}"{{if .Active}} class="active" aria-current="page"{{end}}>{{.Label}} <span class="count">{{.Count}}</span></a>
+    {{end}}
+  </nav>
+
+  {{if .Results}}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Тест</th><th>Статус</th><th class="num">Длительность</th><th>Ошибка</th></tr>
+      </thead>
+      <tbody>
+        {{range .Results}}
+        <tr>
+          <td><a href="{{.TestURL}}"><code>{{.Test}}</code></a></td>
+          <td class="nowrap">{{template "status" .Status}}</td>
+          <td class="num nowrap">{{.Duration}}</td>
+          <td>{{if .Error}}<pre class="error-text">{{.Error}}</pre>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="empty">{{if .Filtered}}Результатов с таким статусом нет.{{else}}В прогоне нет результатов.{{end}}</p>
+  {{end}}
+</section>
+{{end}}

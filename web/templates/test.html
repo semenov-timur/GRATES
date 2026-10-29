@@ -1,0 +1,53 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1><code>{{.Name}}</code></h1>
+    <p class="muted">Проект {{.Project}} · последние {{.Depth}} сборок на каждой платформе</p>
+  </div>
+</div>
+
+<section>
+  <h2>История по платформам</h2>
+  {{if .Series}}
+  <div class="history">
+    {{range .Series}}
+    <div class="history-row">
+      <div class="history-label">
+        <strong>{{.Platform}}</strong>
+        <span class="muted small">{{.Branch}} · {{.Config}}</span>
+        <span class="small"><span class="c-passed">✓ {{.Passed}}</span> <span class="c-failed">✗ {{.Failed}}</span> · сейчас {{template "status" .Last}}</span>
+      </div>
+      <div class="strip" role="list" aria-label="Результаты от старых сборок к новым">
+        {{range .Cells}}<a role="listitem" class="cell cell-{{.Status.Class}}" href="{{.URL}}" title="{{.Title}}" aria-label="{{.Title}}">{{.Status.Icon}}</a>{{end}}
+      </div>
+    </div>
+    {{end}}
+  </div>
+  <p class="muted small">Слева — старые сборки, справа — новые. Ячейка ведёт на страницу сборки.</p>
+  {{else}}
+  <p class="empty">У теста пока нет результатов.</p>
+  {{end}}
+</section>
+
+<section>
+  <h2>Последние падения {{with .Failures}}<span class="count">{{len .}}</span>{{end}}</h2>
+  {{if .Failures}}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th class="num">Сборка</th><th>Платформа</th><th>Ошибка</th></tr></thead>
+      <tbody>
+        {{range .Failures}}
+        <tr>
+          <td class="num"><a class="strong" href="{{.BuildURL}}">#{{.BuildNumber}}</a></td>
+          <td class="nowrap"><a href="{{.RunURL}}">{{.Platform}}</a> <span class="muted small">{{.Branch}} · {{.Config}}</span></td>
+          <td>{{if .Error}}<pre class="error-text">{{.Error}}</pre>{{else}}<span class="muted">—</span>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="empty">Тест ни разу не падал.</p>
+  {{end}}
+</section>
+{{end}}

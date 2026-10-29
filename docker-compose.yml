@@ -16,5 +16,22 @@ services:
       timeout: 3s
       retries: 15
 
+  app:
+    build: .
+    environment:
+      # Внутри сети compose БД доступна по имени сервиса db, а не localhost.
+      DATABASE_URL: postgres://grates:grates@db:5432/grates?sslmode=disable
+      HTTP_ADDR: ":8080"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Moscow}
+      MAX_REPORT_BYTES: ${MAX_REPORT_BYTES:-10485760}
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      # Сервис стартует, только когда БД прошла healthcheck.
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   pgdata:

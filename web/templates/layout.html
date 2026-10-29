@@ -17,6 +17,15 @@
   </header>
 
   <main class="container">
+    {{with .Crumbs}}
+    <nav class="crumbs" aria-label="Путь">
+      <ol>
+        {{range .}}
+        <li>{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span aria-current="page">{{.Label}}</span>{{end}}</li>
+        {{end}}
+      </ol>
+    </nav>
+    {{end}}
     {{template "content" .}}
   </main>
 
@@ -25,4 +34,27 @@
   </footer>
 </body>
 </html>
+{{end}}
+
+{{/* Общие фрагменты, которыми пользуются страницы. */}}
+
+{{define "verdict"}}<span class="badge badge-{{.Class}}">{{.Label}}</span>{{end}}
+
+{{define "status"}}<span class="status status-{{.Class}}"><span aria-hidden="true">{{.Icon}}</span> {{.Label}}</span>{{end}}
+
+{{define "bar"}}
+<div class="bar" role="img" aria-label="Пройдено {{.Passed}}, провалено {{.Failed}}, пропущено {{.Skipped}} из {{.Total}}">
+  {{if .PassedPct}}<span class="bar-passed" style="width: {{.PassedPct}}%"></span>{{end}}
+  {{if .FailedPct}}<span class="bar-failed" style="width: {{.FailedPct}}%"></span>{{end}}
+  {{if .SkippedPct}}<span class="bar-skipped" style="width: {{.SkippedPct}}%"></span>{{end}}
+</div>
+{{end}}
+
+{{define "counts"}}
+<dl class="counts">
+  <div><dt>Всего</dt><dd>{{.Total}}</dd></div>
+  <div class="c-passed"><dt>Пройдено</dt><dd>{{.Passed}}</dd></div>
+  <div class="c-failed"><dt>Провалено</dt><dd>{{.Failed}}</dd></div>
+  <div class="c-skipped"><dt>Пропущено</dt><dd>{{.Skipped}}</dd></div>
+</dl>
 {{end}}

@@ -1,0 +1,60 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Сборка #{{.Number}} {{template "verdict" .Verdict}}</h1>
+    <p class="muted">{{.Project}} · <code>{{.Branch}}</code> · получена {{.CreatedAt}}</p>
+  </div>
+</div>
+
+<section class="panel">
+  {{template "counts" .Summary}}
+  {{template "bar" .Summary}}
+</section>
+
+<section>
+  <h2>Прогоны по платформам</h2>
+  <div class="cards">
+    {{range .Runs}}
+    <a class="card card-{{.Verdict.Class}}" href="{{.URL}}">
+      <div class="card-head">
+        <span class="card-title">{{.Platform}}</span>
+        {{template "verdict" .Verdict}}
+      </div>
+      <div class="muted small">{{.Config}} · {{.Duration}}</div>
+      <div class="card-stats">
+        <span class="c-passed">✓ {{.Summary.Passed}}</span>
+        <span class="c-failed">✗ {{.Summary.Failed}}</span>
+        <span class="c-skipped">– {{.Summary.Skipped}}</span>
+        <span class="muted">из {{.Summary.Total}}</span>
+      </div>
+      {{template "bar" .Summary}}
+    </a>
+    {{end}}
+  </div>
+</section>
+
+<section>
+  <h2>Упавшие тесты {{with .Failed}}<span class="count">{{len .}}</span>{{end}}</h2>
+  {{if .Failed}}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Тест</th><th>Платформа</th><th class="num">Длительность</th><th>Ошибка</th></tr>
+      </thead>
+      <tbody>
+        {{range .Failed}}
+        <tr>
+          <td><a href="{{.TestURL}}"><code>{{.Test}}</code></a></td>
+          <td class="nowrap"><a href="{{.RunURL}}">{{.Platform}}</a> <span class="muted small">{{.Config}}</span></td>
+          <td class="num nowrap">{{.Duration}}</td>
+          <td>{{if .Error}}<pre class="error-text">{{.Error}}</pre>{{else}}<span class="muted">—</span>{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="empty">Ни один тест не упал.</p>
+  {{end}}
+</section>
+{{end}}

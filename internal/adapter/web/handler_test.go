@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,16 +16,59 @@ import (
 	assets "grates/web"
 )
 
-type fakeLister struct {
-	items []usecase.BuildOverview
-	err   error
+var t0 = time.Date(2026, 10, 28, 23, 42, 0, 0, time.UTC)
+
+func ms(v int) *int { return &v }
+
+// fakes — заглушки всех сценариев; err, если задан, возвращает каждая.
+type fakes struct {
+	page      usecase.BuildsPage
+	gotQuery  usecase.BuildsQuery
+	build     usecase.BuildDetails
+	run       usecase.RunDetails
+	gotStatus domain.Status
+	history   usecase.TestHistory
+	err       error
 }
 
-func (f fakeLister) Execute(context.Context) ([]usecase.BuildOverview, error) { return f.items, f.err }
+type (
+	listFn    func(context.Context, usecase.BuildsQuery) (usecase.BuildsPage, error)
+	buildFn   func(context.Context, int64) (usecase.BuildDetails, error)
+	runFn     func(context.Context, int64, domain.Status) (usecase.RunDetails, error)
+	historyFn func(context.Context, int64) (usecase.TestHistory, error)
+)
 
-func newMux(t *testing.T, l BuildsLister) *http.ServeMux {
+func (f listFn) Execute(ctx context.Context, q usecase.BuildsQuery) (usecase.BuildsPage, error) {
+	return f(ctx, q)
+}
+func (f buildFn) Execute(ctx context.Context, id int64) (usecase.BuildDetails, error) {
+	return f(ctx, id)
+}
+func (f runFn) Execute(ctx context.Context, id int64, s domain.Status) (usecase.RunDetails, error) {
+	return f(ctx, id, s)
+}
+func (f historyFn) Execute(ctx context.Context, id int64) (usecase.TestHistory, error) {
+	return f(ctx, id)
+}
+
+func (f *fakes) useCases() UseCases {
+	return UseCases{
+		ListBuilds: listFn(func(_ context.Context, q usecase.BuildsQuery) (usecase.BuildsPage, error) {
+			f.gotQuery = q
+			return f.page, f.err
+		}),
+		GetBuild: buildFn(func(context.Context, int64) (usecase.BuildDetails, error) { return f.build, f.err }),
+		GetRun: runFn(func(_ context.Context, _ int64, s domain.Status) (usecase.RunDetails, error) {
+			f.gotStatus = s
+			return f.run, f.err
+		}),
+		GetTestHistory: historyFn(func(context.Context, int64) (usecase.TestHistory, error) { return f.history, f.err }),
+	}
+}
+
+func newMux(t *testing.T, f *fakes) *http.ServeMux {
 	t.Helper()
-	h, err := NewHandler(assets.Assets, l, time.UTC, slog.New(slog.DiscardHandler))
+	h, err := NewHandler(assets.Assets, f.useCases(), time.UTC, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)
 	}
@@ -33,69 +77,212 @@ func newMux(t *testing.T, l BuildsLister) *http.ServeMux {
 	return mux
 }
 
-func get(mux http.Handler, path string) *httptest.ResponseRecorder {
+func get(t *testing.T, mux http.Handler, path string) (int, string) {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-	return rec
+	return rec.Code, rec.Body.String()
 }
 
-func TestBuildsPage(t *testing.T) {
-	mux := newMux(t, fakeLister{items: []usecase.BuildOverview{{
-		Build: domain.Build{Number: 1235, Project: "SpaceRacer", Branch: "main",
-			CreatedAt: time.Date(2026, 10, 28, 23, 42, 0, 0, time.UTC)},
-		Platforms: []string{"PC", "PS5"},
-		Summary:   domain.Summary{Total: 4, Passed: 2, Failed: 1, Skipped: 1},
-		Verdict:   domain.VerdictRed,
-	}}})
-
-	rec := get(mux, "/builds")
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("код = %d", rec.Code)
-	}
-	body := rec.Body.String()
-	for _, want := range []string{"#1235", "SpaceRacer", "PC, PS5", "2/4", "28.10.2026 23:42", "badge-red", "Красная", `aria-current="page"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("на странице нет %q", want)
+func assertContains(t *testing.T, body string, wants ...string) {
+	t.Helper()
+	for _, w := range wants {
+		if !strings.Contains(body, w) {
+			t.Errorf("на странице нет %q", w)
 		}
 	}
 }
 
-func TestBuildsPageEscapesHTML(t *testing.T) {
-	mux := newMux(t, fakeLister{items: []usecase.BuildOverview{{
-		Build: domain.Build{Number: 1, Project: "<script>alert(1)</script>", Branch: "main"},
-	}}})
+var build20 = domain.Build{ID: 7, Project: "SpaceRacer", Branch: "main", Number: 20, CreatedAt: t0}
 
-	body := get(mux, "/builds").Body.String()
+func TestBuildsPage(t *testing.T) {
+	f := &fakes{page: usecase.BuildsPage{
+		Items: []usecase.BuildOverview{{
+			Build:     build20,
+			Platforms: []string{"PC", "PS5"},
+			Summary:   domain.Summary{Total: 4, Passed: 2, Failed: 1, Skipped: 1},
+			Verdict:   domain.VerdictRed,
+		}},
+		Page: 2, PageCount: 3, Total: 45,
+		Projects: []string{"Dungeon", "SpaceRacer"},
+		Branches: []string{"main"},
+	}}
+
+	code, body := get(t, newMux(t, f), "/builds?project=SpaceRacer&page=2")
+
+	if code != http.StatusOK {
+		t.Fatalf("код = %d", code)
+	}
+	if f.gotQuery.Filter.Project != "SpaceRacer" || f.gotQuery.Page != 2 {
+		t.Errorf("в сценарий передано %+v", f.gotQuery)
+	}
+	assertContains(t, body,
+		`href="/builds/7"`, "#20", "PC, PS5", "2/4", "28.10.2026 23:42", "badge-red", "Красная",
+		`<option value="SpaceRacer" selected>`, // выбранный фильтр сохраняется
+		`href="/builds?project=SpaceRacer"`, `href="/builds?page=3&amp;project=SpaceRacer"`,
+		"Страница 2 из 3", "Найдено: 45", "Сбросить", `aria-current="page"`)
+}
+
+func TestBuildsPageEscapesHTML(t *testing.T) {
+	b := build20
+	b.Project = "<script>alert(1)</script>"
+	f := &fakes{page: usecase.BuildsPage{Items: []usecase.BuildOverview{{Build: b}}, Page: 1, PageCount: 1}}
+
+	_, body := get(t, newMux(t, f), "/builds")
 
 	if strings.Contains(body, "<script>alert(1)") {
 		t.Error("пользовательские данные не экранированы")
 	}
 }
 
-func TestBuildsPageEmptyAndError(t *testing.T) {
-	if body := get(newMux(t, fakeLister{}), "/builds").Body.String(); !strings.Contains(body, "Сборок пока нет") {
-		t.Error("нет сообщения о пустом списке")
+func TestBuildsPageEmpty(t *testing.T) {
+	_, body := get(t, newMux(t, &fakes{page: usecase.BuildsPage{Page: 1}}), "/builds")
+	assertContains(t, body, "Сборок пока нет")
+
+	_, body = get(t, newMux(t, &fakes{page: usecase.BuildsPage{Page: 1}}), "/builds?branch=nope")
+	assertContains(t, body, "По выбранным фильтрам сборок нет")
+}
+
+func TestBuildPage(t *testing.T) {
+	f := &fakes{build: usecase.BuildDetails{
+		Build:   build20,
+		Summary: domain.Summary{Total: 80, Passed: 77, Failed: 3},
+		Verdict: domain.VerdictRed,
+		Runs: []domain.Run{
+			{ID: 101, Platform: "PC", Config: "Development", StartedAt: &t0, FinishedAt: ptr(t0.Add(95 * time.Second)),
+				Summary: domain.Summary{Total: 40, Passed: 40}, Verdict: domain.VerdictGreen},
+			{ID: 102, Platform: "Switch", Config: "Development",
+				Summary: domain.Summary{Total: 40, Passed: 37, Failed: 3}, Verdict: domain.VerdictRed},
+		},
+		Failed: []usecase.FailedResult{{
+			ResultRow: usecase.ResultRow{TestID: 55, Test: "Save.LoadAfterSave", Status: domain.StatusFailed, DurationMs: ms(8300), Error: "инвентарь пуст"},
+			RunID:     102, Platform: "Switch", Config: "Development",
+		}},
+	}}
+
+	code, body := get(t, newMux(t, f), "/builds/7")
+
+	if code != http.StatusOK {
+		t.Fatalf("код = %d", code)
 	}
-	if rec := get(newMux(t, fakeLister{err: errors.New("db down")}), "/builds"); rec.Code != http.StatusInternalServerError {
-		t.Errorf("код при ошибке = %d", rec.Code)
+	assertContains(t, body,
+		"Сборка #20", `href="/runs/101"`, `href="/runs/102"`, `href="/tests/55"`,
+		"1 мин 35 с", "8,3 с", "инвентарь пуст", "card-green", "card-red",
+		`href="/builds">Сборки</a>`) // хлебные крошки ведут назад к списку
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestRunPage(t *testing.T) {
+	f := &fakes{run: usecase.RunDetails{
+		Build:  build20,
+		Run:    domain.Run{ID: 102, Platform: "Switch", Config: "Development", ReceivedAt: t0, Summary: domain.Summary{Total: 3, Passed: 1, Failed: 1, Skipped: 1}, Verdict: domain.VerdictRed},
+		Status: domain.StatusFailed,
+		Results: []usecase.ResultRow{
+			{TestID: 55, Test: "Save.LoadAfterSave", Status: domain.StatusFailed, DurationMs: ms(850), Error: "инвентарь пуст"},
+		},
+	}}
+
+	code, body := get(t, newMux(t, f), "/runs/102?status=failed")
+
+	if code != http.StatusOK || f.gotStatus != domain.StatusFailed {
+		t.Fatalf("код = %d, статус фильтра %q", code, f.gotStatus)
+	}
+	assertContains(t, body,
+		"Switch · Development", `href="/builds/7"`, `href="/tests/55"`, "850 мс", "status-failed",
+		`href="/runs/102?status=failed" class="active"`, `href="/runs/102?status=passed"`)
+}
+
+func TestTestPage(t *testing.T) {
+	f := &fakes{history: usecase.TestHistory{
+		Test: domain.Test{ID: 55, Project: "SpaceRacer", Name: "Save.LoadAfterSave"},
+		Series: []usecase.HistorySeries{{
+			Branch: "main", Platform: "Switch", Config: "Development", Passed: 1, Failed: 1,
+			Entries: []usecase.HistoryEntry{
+				{BuildID: 6, BuildNumber: 11, Status: domain.StatusPassed},
+				{BuildID: 7, BuildNumber: 12, Status: domain.StatusFailed, RunID: 102},
+			},
+		}},
+		RecentFailures: []usecase.HistoryEntry{{BuildID: 7, BuildNumber: 12, RunID: 102, Platform: "Switch", Error: "инвентарь пуст"}},
+	}}
+
+	code, body := get(t, newMux(t, f), "/tests/55")
+
+	if code != http.StatusOK {
+		t.Fatalf("код = %d", code)
+	}
+	assertContains(t, body,
+		"Save.LoadAfterSave", `class="cell cell-passed" href="/builds/6"`, `class="cell cell-failed" href="/builds/7"`,
+		"Сборка #12 · Провален", `href="/runs/102"`, "инвентарь пуст")
+}
+
+func TestNotFoundAndErrors(t *testing.T) {
+	tests := []struct {
+		name     string
+		path     string
+		err      error
+		wantCode int
+		wantText string
+	}{
+		{"неизвестный путь", "/nope", nil, http.StatusNotFound, "Страница не найдена"},
+		{"нечисловой id сборки", "/builds/abc", nil, http.StatusNotFound, "Страница не найдена"},
+		{"отрицательный id", "/runs/-1", nil, http.StatusNotFound, "Страница не найдена"},
+		{"сборки нет", "/builds/999", fmt.Errorf("сборка: %w", domain.ErrNotFound), http.StatusNotFound, "Страница не найдена"},
+		{"прогона нет", "/runs/999", domain.ErrNotFound, http.StatusNotFound, "Страница не найдена"},
+		{"теста нет", "/tests/999", domain.ErrNotFound, http.StatusNotFound, "Страница не найдена"},
+		{"ошибка БД", "/builds/1", errors.New("db down"), http.StatusInternalServerError, "Ошибка сервера"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, body := get(t, newMux(t, &fakes{err: tt.err}), tt.path)
+			if code != tt.wantCode {
+				t.Errorf("код = %d, want %d", code, tt.wantCode)
+			}
+			assertContains(t, body, tt.wantText, `href="/builds"`)
+			if strings.Contains(body, "db down") {
+				t.Error("текст внутренней ошибки попал на страницу")
+			}
+		})
 	}
 }
 
 func TestRootRedirectAndStatic(t *testing.T) {
-	mux := newMux(t, fakeLister{})
+	mux := newMux(t, &fakes{})
 
-	rec := get(mux, "/")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/builds" {
 		t.Errorf("/ → %d %q", rec.Code, rec.Header().Get("Location"))
 	}
 
-	rec = get(mux, "/static/style.css")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/style.css", nil))
 	if rec.Code != http.StatusOK || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/css") {
 		t.Errorf("style.css → %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
+}
 
-	if rec := get(mux, "/unknown"); rec.Code != http.StatusNotFound {
-		t.Errorf("/unknown → %d", rec.Code)
+func TestFormatDuration(t *testing.T) {
+	tests := map[time.Duration]string{
+		850 * time.Millisecond:                "850 мс",
+		4200 * time.Millisecond:               "4,2 с",
+		65 * time.Second:                      "1 мин 05 с",
+		2*time.Hour + 3*time.Minute:           "2 ч 03 мин",
+		59*time.Second + 990*time.Millisecond: "60,0 с",
+	}
+	for d, want := range tests {
+		if got := formatDuration(d); got != want {
+			t.Errorf("formatDuration(%v) = %q, want %q", d, got, want)
+		}
+	}
+}
+
+func TestSummaryViewPercentages(t *testing.T) {
+	v := newSummaryView(domain.Summary{Total: 1000, Passed: 998, Failed: 1, Skipped: 1})
+	if v.FailedPct != 1 || v.SkippedPct != 1 || v.PassedPct != 98 {
+		t.Errorf("проценты %+v: одиночное падение должно быть видно, сумма — 100", v)
+	}
+	if z := newSummaryView(domain.Summary{}); z.PassedPct+z.FailedPct+z.SkippedPct != 0 {
+		t.Errorf("пустая сводка: %+v", z)
 	}
 }

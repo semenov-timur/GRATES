@@ -14,6 +14,16 @@ CI-сервер присылает отчёты о прогонах автоте
 
 ## Быстрый старт
 
+Всё в Docker одной командой:
+
+```sh
+docker compose up -d --build   # или make up: PostgreSQL 17 + сервис
+make emulate                   # наполнить данными (go run ./cmd/ci-emulator)
+open http://localhost:8080/builds
+```
+
+Для разработки — БД в Docker, сервис локально:
+
 ```sh
 cp .env.example .env   # локальные настройки
 make db                # поднять PostgreSQL 17 в Docker
@@ -52,7 +62,21 @@ curl -X POST -H 'Content-Type: application/json' \
 {"run_id":1,"build_id":1,"summary":{"total":4,"passed":2,"failed":1,"skipped":1},"verdict":"red"}
 ```
 
-Повторная отправка того же прогона (сборка + платформа + конфигурация) вернёт `409` с `run_id` уже сохранённого прогона.
+Ошибки приходят в едином формате:
+
+```json
+{"error":{"code":"validation_failed","message":"Отчёт не прошёл проверку",
+  "details":[{"field":"results[1].status","message":"допустимые значения: passed, failed, skipped"}]}}
+```
+
+| Код | `error.code` | Когда |
+|---|---|---|
+| 400 | `invalid_json` | Некорректный JSON, неизвестное поле, неверный тип |
+| 400 | `validation_failed` | Нарушены правила проверки (все нарушения — в `details`) |
+| 409 | `run_already_exists` | Прогон (сборка + платформа + конфигурация) уже принят; `run_id` существующего — в ответе |
+| 413 | `payload_too_large` | Тело больше `MAX_REPORT_BYTES` |
+| 415 | `unsupported_media_type` | `Content-Type` не `application/json` |
+| 500 | `internal` | Внутренняя ошибка (подробности — в журнале сервиса) |
 
 ## Имитатор CI
 
@@ -79,7 +103,10 @@ make emulate ARGS="-builds 5 -start 31 -platforms PC,PS5 -seed 7"
 
 | Путь | Что показывает |
 |---|---|
-| `/builds` | Список сборок: номер, проект, ветка, платформы, пройдено/всего, вердикт |
+| `/builds` | Список сборок с фильтрами по проекту и ветке, по 20 на страницу |
+| `/builds/{id}` | Сборка: карточки прогонов по платформам, упавшие тесты с текстом ошибки |
+| `/runs/{id}` | Прогон: все результаты, фильтр по статусу (`?status=failed`) |
+| `/tests/{id}` | История теста: последние 30 результатов на каждой платформе, последние падения |
 | `/` | Перенаправляет на `/builds` |
 
 ## Команды
@@ -105,7 +132,10 @@ make emulate ARGS="-builds 5 -start 31 -platforms PC,PS5 -seed 7"
 | `HTTP_ADDR` | `:8080` | Адрес сервиса |
 | `DATABASE_URL` | `postgres://grates:grates@localhost:5432/grates?sslmode=disable` | Подключение к БД |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+| `APP_TIMEZONE` | `Europe/Moscow` | Часовой пояс для дат на страницах |
+| `MAX_REPORT_BYTES` | `10485760` | Лимит тела запроса (10 МБ) |
 | `DB_PORT` | `5432` | Порт PostgreSQL на хосте (только для docker compose) |
+| `APP_PORT` | `8080` | Порт сервиса на хосте (только для docker compose) |
 
 ## Структура
 

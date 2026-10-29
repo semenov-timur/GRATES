@@ -15,25 +15,39 @@ import (
 )
 
 type fakeIngester struct {
-	got domain.Report
-	res usecase.IngestResult
-	err error
+	got    domain.Report
+	called bool
+	res    usecase.IngestResult
+	err    error
 }
 
 func (f *fakeIngester) Execute(_ context.Context, rep domain.Report) (usecase.IngestResult, error) {
-	f.got = rep
+	f.got, f.called = rep, true
 	return f.res, f.err
 }
 
-func post(t *testing.T, ing ReportIngester, body string) *httptest.ResponseRecorder {
+// request выполняет запрос к API. Лимит тела ставится так же, как это
+// делает middleware в боевом роутере.
+func request(t *testing.T, ing ReportIngester, contentType, body string, limit int64) *httptest.ResponseRecorder {
 	t.Helper()
 	mux := http.NewServeMux()
 	NewHandler(ing, slog.New(slog.DiscardHandler)).Register(mux)
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		mux.ServeHTTP(w, r)
+	})
+
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/reports", strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	mux.ServeHTTP(rec, req)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	h.ServeHTTP(rec, req)
 	return rec
+}
+
+func post(t *testing.T, ing ReportIngester, body string) *httptest.ResponseRecorder {
+	return request(t, ing, "application/json", body, 1<<20)
 }
 
 const validBody = `{
@@ -79,34 +93,133 @@ func TestPostReportCreated(t *testing.T) {
 	}
 }
 
-func TestPostReportErrors(t *testing.T) {
+func TestPostReportContentType(t *testing.T) {
+	tests := []struct {
+		contentType string
+		wantStatus  int
+	}{
+		{"application/json", http.StatusCreated},
+		{"application/json; charset=utf-8", http.StatusCreated},
+		{"Application/JSON", http.StatusCreated},
+		{"", http.StatusUnsupportedMediaType},
+		{"text/plain", http.StatusUnsupportedMediaType},
+		{"application/xml", http.StatusUnsupportedMediaType},
+	}
+	for _, tt := range tests {
+		t.Run(tt.contentType, func(t *testing.T) {
+			ing := &fakeIngester{}
+			rec := request(t, ing, tt.contentType, validBody, 1<<20)
+			if rec.Code != tt.wantStatus {
+				t.Errorf("код = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if tt.wantStatus == http.StatusUnsupportedMediaType && ing.called {
+				t.Error("сценарий вызван при неверном Content-Type")
+			}
+		})
+	}
+}
+
+func TestPostReportTooLarge(t *testing.T) {
+	ing := &fakeIngester{}
+	rec := request(t, ing, "application/json", validBody, 50)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("код = %d, тело %s", rec.Code, rec.Body)
+	}
+	if resp := decodeError(t, rec); resp.Error.Code != "payload_too_large" {
+		t.Errorf("ответ %+v", resp)
+	}
+	if ing.called {
+		t.Error("сценарий вызван для слишком большого тела")
+	}
+}
+
+func decodeError(t *testing.T, rec *httptest.ResponseRecorder) errorResponse {
+	t.Helper()
+	var resp errorResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("ответ не JSON: %s", rec.Body)
+	}
+	return resp
+}
+
+func TestPostReportInvalidJSON(t *testing.T) {
+	tests := []struct {
+		name        string
+		body        string
+		wantMessage string
+	}{
+		{"пустое тело", ``, "пустое"},
+		{"оборванный JSON", `{"project":`, "оборван"},
+		{"синтаксическая ошибка", `{"project" "x"}`, "позиции"},
+		{"неверный тип", `{"build_number":"abc"}`, "build_number"},
+		{"дробный номер сборки", `{"build_number":1.5}`, "build_number"},
+		{"неизвестное поле", `{"project":"x","duration":5}`, "Неизвестное поле"},
+		{"неизвестное поле в результате", `{"results":[{"test":"a","status":"passed","time":1}]}`, "Неизвестное поле"},
+		{"лишние данные", `{"project":"x"} {"project":"y"}`, "лишние данные"},
+		{"дата не в RFC 3339", `{"started_at":"28.10.2026"}`, "RFC 3339"},
+		{"массив вместо объекта", `[1,2]`, "JSON-объектом"},
+		{"неверный тип в результате", `{"results":[{"test":"a","status":"passed","duration_ms":"5"}]}`, "duration_ms"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ing := &fakeIngester{}
+			rec := post(t, ing, tt.body)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("код = %d", rec.Code)
+			}
+			resp := decodeError(t, rec)
+			if resp.Error.Code != "invalid_json" || !strings.Contains(resp.Error.Message, tt.wantMessage) {
+				t.Errorf("ответ %+v, ожидалось сообщение с %q", resp.Error, tt.wantMessage)
+			}
+			if ing.called {
+				t.Error("сценарий вызван для некорректного JSON")
+			}
+		})
+	}
+}
+
+func TestPostReportValidationFailed(t *testing.T) {
+	ing := &fakeIngester{err: &domain.ValidationError{Fields: []domain.FieldError{
+		{Field: "project", Message: "обязательное поле"},
+		{Field: "results[1].status", Message: "допустимые значения: passed, failed, skipped"},
+	}}}
+
+	rec := post(t, ing, validBody)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("код = %d", rec.Code)
+	}
+	want := `{"error":{"code":"validation_failed","message":"Отчёт не прошёл проверку","details":[` +
+		`{"field":"project","message":"обязательное поле"},` +
+		`{"field":"results[1].status","message":"допустимые значения: passed, failed, skipped"}]}}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Errorf("тело =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestPostReportIngestErrors(t *testing.T) {
 	tests := []struct {
 		name       string
-		body       string
 		err        error
 		wantStatus int
 		wantCode   string
 		wantRunID  int64
 	}{
-		{name: "битый JSON", body: `{"project":`, wantStatus: http.StatusBadRequest, wantCode: "invalid_json"},
-		{name: "не тот тип поля", body: `{"build_number":"abc"}`, wantStatus: http.StatusBadRequest, wantCode: "invalid_json"},
-		{name: "прогон уже есть", body: validBody, err: &domain.RunExistsError{RunID: 77},
+		{name: "прогон уже есть", err: &domain.RunExistsError{RunID: 77},
 			wantStatus: http.StatusConflict, wantCode: "run_already_exists", wantRunID: 77},
-		{name: "внутренняя ошибка", body: validBody, err: errors.New("db down"),
+		{name: "внутренняя ошибка", err: errors.New("db down"),
 			wantStatus: http.StatusInternalServerError, wantCode: "internal"},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := post(t, &fakeIngester{err: tt.err}, tt.body)
+			rec := post(t, &fakeIngester{err: tt.err}, validBody)
 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("код = %d, want %d", rec.Code, tt.wantStatus)
 			}
-			var resp errorResponse
-			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-				t.Fatalf("ответ не JSON: %s", rec.Body)
-			}
+			resp := decodeError(t, rec)
 			if resp.Error.Code != tt.wantCode || resp.RunID != tt.wantRunID {
 				t.Errorf("ответ = %+v", resp)
 			}

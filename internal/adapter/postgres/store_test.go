@@ -14,6 +14,7 @@ import (
 
 	"grates/internal/domain"
 	"grates/internal/infra/db"
+	"grates/internal/usecase"
 	"grates/migrations"
 )
 
@@ -105,7 +106,7 @@ func TestStoreSaveAndList(t *testing.T) {
 		t.Errorf("тестов в справочнике = %d, want 3 (повторяющиеся имена не дублируются)", testsCount)
 	}
 
-	builds, err := s.ListBuilds(ctx, 10)
+	builds, err := s.ListBuilds(ctx, usecase.BuildFilter{}, 10, 0)
 	if err != nil {
 		t.Fatalf("ListBuilds: %v", err)
 	}
@@ -158,4 +159,121 @@ func TestStoreSaveRunIsAtomic(t *testing.T) {
 	if builds != 0 {
 		t.Errorf("после отката осталось сборок: %d", builds)
 	}
+}
+
+func TestStoreReads(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	// Сборки 1–3 проекта SpaceRacer на двух платформах и одна сборка другого проекта.
+	for build := 1; build <= 3; build++ {
+		for _, p := range []string{"PC", "Switch"} {
+			status := domain.StatusPassed
+			if p == "Switch" && build >= 2 {
+				status = domain.StatusFailed
+			}
+			_, err := save(t, s, report(build, p,
+				domain.TestResult{Test: "Save.LoadAfterSave", Status: status, DurationMs: intPtr(8000), Error: errIf(status)},
+				domain.TestResult{Test: "Boot.MainMenuOpens", Status: domain.StatusPassed},
+			))
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	other := report(7, "PC", domain.TestResult{Test: "Boot.MainMenuOpens", Status: domain.StatusPassed})
+	other.Project, other.Branch = "Dungeon", "release-1.0"
+	if _, err := save(t, s, other); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("фильтр, пагинация и значения фильтров", func(t *testing.T) {
+		f := usecase.BuildFilter{Project: "SpaceRacer"}
+		n, err := s.CountBuilds(ctx, f)
+		if err != nil || n != 3 {
+			t.Fatalf("CountBuilds = %d, %v", n, err)
+		}
+		page2, err := s.ListBuilds(ctx, f, 2, 2)
+		if err != nil || len(page2) != 1 || page2[0].Build.Number != 1 {
+			t.Fatalf("вторая страница: %+v, %v", page2, err)
+		}
+		all, _ := s.CountBuilds(ctx, usecase.BuildFilter{})
+		byBranch, _ := s.CountBuilds(ctx, usecase.BuildFilter{Branch: "release-1.0"})
+		if all != 4 || byBranch != 1 {
+			t.Errorf("всего %d, по ветке %d", all, byBranch)
+		}
+		projects, branches, err := s.BuildFacets(ctx)
+		if err != nil || !slices.Equal(projects, []string{"Dungeon", "SpaceRacer"}) || !slices.Equal(branches, []string{"main", "release-1.0"}) {
+			t.Errorf("фильтры: %v %v %v", projects, branches, err)
+		}
+	})
+
+	builds, _ := s.ListBuilds(ctx, usecase.BuildFilter{Project: "SpaceRacer"}, 10, 0)
+	b3 := builds[0].Build
+
+	t.Run("сборка, прогоны и упавшие тесты", func(t *testing.T) {
+		b, err := s.GetBuild(ctx, b3.ID)
+		if err != nil || b.Number != 3 {
+			t.Fatalf("GetBuild: %+v %v", b, err)
+		}
+		runs, err := s.ListRuns(ctx, b3.ID)
+		if err != nil || len(runs) != 2 || runs[0].Platform != "PC" || runs[1].Verdict != domain.VerdictRed {
+			t.Fatalf("ListRuns: %+v %v", runs, err)
+		}
+		failed, err := s.ListFailedResults(ctx, b3.ID)
+		if err != nil || len(failed) != 1 || failed[0].Platform != "Switch" || failed[0].Error != "пусто" {
+			t.Fatalf("ListFailedResults: %+v %v", failed, err)
+		}
+
+		run, build, err := s.GetRun(ctx, failed[0].RunID)
+		if err != nil || run.Platform != "Switch" || build.ID != b3.ID {
+			t.Fatalf("GetRun: %+v %+v %v", run, build, err)
+		}
+		all, _ := s.ListRunResults(ctx, run.ID, "")
+		onlyFailed, _ := s.ListRunResults(ctx, run.ID, domain.StatusFailed)
+		if len(all) != 2 || all[0].Status != domain.StatusFailed || len(onlyFailed) != 1 {
+			t.Errorf("результаты: все %+v, упавшие %+v", all, onlyFailed)
+		}
+	})
+
+	t.Run("история теста", func(t *testing.T) {
+		failed, _ := s.ListFailedResults(ctx, b3.ID)
+		testID := failed[0].TestID
+		test, err := s.GetTest(ctx, testID)
+		if err != nil || test.Name != "Save.LoadAfterSave" {
+			t.Fatalf("GetTest: %+v %v", test, err)
+		}
+		h, err := s.TestHistory(ctx, testID, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// По 2 последних сборки (2 и 3) на каждой из двух платформ, от старых к новым.
+		var got []string
+		for _, e := range h {
+			got = append(got, fmt.Sprintf("%s#%d:%s", e.Platform, e.BuildNumber, e.Status))
+		}
+		want := []string{"PC#2:passed", "PC#3:passed", "Switch#2:failed", "Switch#3:failed"}
+		if !slices.Equal(got, want) {
+			t.Errorf("история %v, want %v", got, want)
+		}
+	})
+
+	t.Run("не найдено", func(t *testing.T) {
+		if _, err := s.GetBuild(ctx, 999999); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("GetBuild: %v", err)
+		}
+		if _, _, err := s.GetRun(ctx, 999999); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("GetRun: %v", err)
+		}
+		if _, err := s.GetTest(ctx, 999999); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("GetTest: %v", err)
+		}
+	})
+}
+
+func errIf(s domain.Status) string {
+	if s == domain.StatusFailed {
+		return "пусто"
+	}
+	return ""
 }

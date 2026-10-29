@@ -3,7 +3,9 @@ package usecase
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"grates/internal/domain"
 )
@@ -21,14 +23,18 @@ func (f *fakeStore) SaveRun(_ context.Context, rep domain.Report, a domain.RunAn
 	return f.saved, f.err
 }
 
-func TestIngestReport(t *testing.T) {
-	rep := domain.Report{
+func validReport() domain.Report {
+	return domain.Report{
 		Project: "SpaceRacer", Branch: "main", BuildNumber: 1, Platform: "PC", Config: "Development",
 		Results: []domain.TestResult{
 			{Test: "a", Status: domain.StatusPassed},
 			{Test: "b", Status: domain.StatusFailed},
 		},
 	}
+}
+
+func TestIngestReport(t *testing.T) {
+	rep := validReport()
 	store := &fakeStore{saved: domain.SavedRun{RunID: 7, BuildID: 3}}
 
 	got, err := NewIngestReport(store).Execute(context.Background(), rep)
@@ -52,11 +58,43 @@ func TestIngestReport(t *testing.T) {
 func TestIngestReportRunExists(t *testing.T) {
 	store := &fakeStore{err: &domain.RunExistsError{RunID: 5}}
 
-	_, err := NewIngestReport(store).Execute(context.Background(), domain.Report{})
+	_, err := NewIngestReport(store).Execute(context.Background(), validReport())
 
 	// Обёртка сценария не должна прятать доменную ошибку от адаптера.
 	var re *domain.RunExistsError
 	if !errors.As(err, &re) || re.RunID != 5 {
 		t.Errorf("ожидалась RunExistsError{5}, получено %v", err)
+	}
+}
+
+func TestIngestReportInvalid(t *testing.T) {
+	store := &fakeStore{}
+	rep := validReport()
+	rep.Results[0].Status = "broken"
+
+	_, err := NewIngestReport(store).Execute(context.Background(), rep)
+
+	var ve *domain.ValidationError
+	if !errors.As(err, &ve) || len(ve.Fields) != 1 {
+		t.Fatalf("ожидалась ValidationError с одной ошибкой, получено %v", err)
+	}
+	if store.gotReport.Project != "" {
+		t.Error("некорректный отчёт дошёл до хранилища")
+	}
+}
+
+func TestIngestReportTruncatesErrors(t *testing.T) {
+	store := &fakeStore{}
+	rep := validReport()
+	rep.Results[1].Error = strings.Repeat("x", domain.MaxErrorLen*2)
+
+	if _, err := NewIngestReport(store).Execute(context.Background(), rep); err != nil {
+		t.Fatal(err)
+	}
+	if n := utf8.RuneCountInString(store.gotReport.Results[1].Error); n > domain.MaxErrorLen {
+		t.Errorf("в хранилище ушла ошибка длиной %d символов", n)
+	}
+	if !strings.Contains(store.gotReport.Results[1].Error, "обрезано") {
+		t.Error("нет пометки об обрезке")
 	}
 }

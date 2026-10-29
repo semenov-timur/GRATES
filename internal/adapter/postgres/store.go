@@ -31,6 +31,8 @@ type Store struct {
 var (
 	_ usecase.ReportStore = (*Store)(nil)
 	_ usecase.BuildReader = (*Store)(nil)
+	_ usecase.RunReader   = (*Store)(nil)
+	_ usecase.TestReader  = (*Store)(nil)
 )
 
 // NewStore создаёт репозиторий поверх пула соединений.
@@ -194,35 +196,4 @@ func nullIfEmpty(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-// ListBuilds реализует usecase.BuildReader.
-func (s *Store) ListBuilds(ctx context.Context, limit int) ([]usecase.BuildOverview, error) {
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
-
-	rows, err := s.pool.Query(ctx, `
-		SELECT b.id, b.project, b.branch, b.number, b.created_at,
-		       array_agg(DISTINCT r.platform ORDER BY r.platform),
-		       sum(r.total), sum(r.passed), sum(r.failed), sum(r.skipped)
-		FROM builds b
-		JOIN runs r ON r.build_id = b.id
-		GROUP BY b.id
-		ORDER BY b.number DESC, b.project, b.branch
-		LIMIT $1`, limit)
-	if err != nil {
-		return nil, fmt.Errorf("запрос сборок: %w", err)
-	}
-
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (usecase.BuildOverview, error) {
-		var o usecase.BuildOverview
-		err := row.Scan(&o.Build.ID, &o.Build.Project, &o.Build.Branch, &o.Build.Number, &o.Build.CreatedAt,
-			&o.Platforms,
-			&o.Summary.Total, &o.Summary.Passed, &o.Summary.Failed, &o.Summary.Skipped)
-		return o, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("чтение сборок: %w", err)
-	}
-	return items, nil
 }

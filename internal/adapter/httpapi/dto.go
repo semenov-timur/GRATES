@@ -87,6 +87,13 @@ type errorResponse struct {
 }
 
 type errorBody struct {
-	Code    string `json:"code"`
+	Code    string        `json:"code"`
+	Message string        `json:"message"`
+	Details []errorDetail `json:"details,omitempty"`
+}
+
+// errorDetail — ошибка в конкретном поле отчёта.
+type errorDetail struct {
+	Field   string `json:"field"`
 	Message string `json:"message"`
 }
