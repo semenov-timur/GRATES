@@ -6,7 +6,7 @@
 
 ## Текущий статус
 
-- **Текущий этап:** 1 — Сквозной скелет (этап 0 закрыт 2026-10-29)
+- **Текущий этап:** 2 — Имитатор CI (этап 1 закрыт 2026-10-29)
 - **Выбранный бонус этапа 6:** не выбран
 - **Согласовано с руководителем:** язык Go — согласован, тема — согласована
 
@@ -419,12 +419,12 @@ CREATE INDEX test_results_test_id_idx ON test_results (test_id);
 
 ### Этап 1 — Сквозной скелет
 - [x] Миграция `0001_init.sql` (раздел 6) — сделана на этапе 0, см. `docs/decisions.md`
-- [ ] `domain`: `Report`, `Build`, `Run`, `TestResult`, `Status`, `Summary`, `Verdict` (упрощённый вердикт)
-- [ ] `usecase`: `IngestReport`, `ListBuilds`, порты
-- [ ] `postgres`: `SaveRun` одной транзакцией, `ListBuilds`
-- [ ] `httpapi`: `POST /api/v1/reports` (пока только разбор JSON)
-- [ ] `web`: layout + `/builds` (простая таблица), редирект с `/`, раздача `/static/`
-- [ ] `docs/examples/report.json`
+- [x] `domain`: `Report`, `Build`, `Run`, `TestResult`, `Status`, `Summary`, `Verdict` (упрощённый вердикт)
+- [x] `usecase`: `IngestReport`, `ListBuilds`, порты
+- [x] `postgres`: `SaveRun` одной транзакцией, `ListBuilds`
+- [x] `httpapi`: `POST /api/v1/reports` (пока только разбор JSON)
+- [x] `web`: layout + `/builds` (простая таблица), редирект с `/`, раздача `/static/`
+- [x] `docs/examples/report.json`
 
 **Готово, когда:** `curl -X POST -H 'Content-Type: application/json' --data @docs/examples/report.json localhost:8080/api/v1/reports` → 201, сборка видна на `/builds`.
 
@@ -522,7 +522,8 @@ CREATE INDEX test_results_test_id_idx ON test_results (test_id);
 | `make down` | `docker compose down` | Остановить |
 | `make reset-db` | `docker compose down -v && docker compose up -d db` | Удалить данные БД и поднять заново |
 | `make emulate` | `go run ./cmd/ci-emulator` | Наполнить сервис данными |
-| `make test` | `go test ./...` | Тесты |
+| `make test` | `go test ./...` | Тесты (без БД) |
+| `make test-integration` | `TEST_DATABASE_URL=… go test -count=1 ./...` | Тесты с репозиторием на настоящей БД |
 | `make lint` | `gofmt -l . && go vet ./...` | Проверки |
 
 ---
@@ -540,7 +541,7 @@ CREATE INDEX test_results_test_id_idx ON test_results (test_id);
 | `FLAKY_MIN_RUNS` | `5` | 4 | Минимум прогонов для признания flaky |
 | `FLAKY_MIN_FLIPS` | `3` | 4 | Минимум переключений для признания flaky |
 | `API_KEY` | пусто | 6C | Ключ для CI; пусто — проверка выключена |
-| `DB_PORT` | `5432` | 0 | Порт PostgreSQL на хосте (только для docker compose); на машине разработчика 5432 занят — в `.env` стоит 5434 |
+| `DB_PORT` | `5432` | 0 | Порт PostgreSQL на хосте (только для docker compose), если 5432 занят |
 
 ---
 

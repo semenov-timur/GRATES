@@ -9,11 +9,17 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	"grates/internal/adapter/httpapi"
+	"grates/internal/adapter/postgres"
+	webui "grates/internal/adapter/web"
 	"grates/internal/infra/config"
 	"grates/internal/infra/db"
 	"grates/internal/infra/server"
+	"grates/internal/usecase"
 	"grates/migrations"
+	"grates/web"
 )
 
 func main() {
@@ -47,7 +53,18 @@ func run() error {
 		return err
 	}
 
-	srv := server.New(cfg.HTTPAddr, server.NewRouter(pool, log), log)
+	// Слои связываются снаружи внутрь: репозиторий → сценарии → адаптеры.
+	store := postgres.NewStore(pool)
+	ingest := usecase.NewIngestReport(store)
+	listBuilds := usecase.NewListBuilds(store)
+
+	api := httpapi.NewHandler(ingest, log)
+	pages, err := webui.NewHandler(web.Assets, listBuilds, time.Local, log)
+	if err != nil {
+		return err
+	}
+
+	srv := server.New(cfg.HTTPAddr, server.NewRouter(pool, log, api, pages), log)
 	if err := srv.Run(ctx); err != nil {
 		return err
 	}

@@ -1,0 +1,28 @@
+{{define "layout"}}<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}} — GRATES</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="logo" href="/builds">GRATES<span class="logo-sub">результаты автотестов</span></a>
+      <nav class="nav" aria-label="Основное меню">
+        <a href="/builds"{{if eq .Nav "builds"}} class="active" aria-current="page"{{end}}>Сборки</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    {{template "content" .}}
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">GRATES — Game Results Aggregation &amp; Test Execution Server</div>
+  </footer>
+</body>
+</html>
+{{end}}

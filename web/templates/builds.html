@@ -1,0 +1,36 @@
+{{define "content"}}
+<h1>Сборки</h1>
+
+{{if .Builds}}
+<div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr>
+        <th class="num">№</th>
+        <th>Проект</th>
+        <th>Ветка</th>
+        <th>Получена</th>
+        <th>Платформы</th>
+        <th class="num">Пройдено</th>
+        <th>Вердикт</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Builds}}
+      <tr>
+        <td class="num"><strong>#{{.Number}}</strong></td>
+        <td>{{.Project}}</td>
+        <td><code>{{.Branch}}</code></td>
+        <td class="nowrap">{{.CreatedAt}}</td>
+        <td>{{.Platforms}}</td>
+        <td class="num">{{.Passed}}/{{.Total}}</td>
+        <td><span class="badge badge-{{.Verdict.Class}}">{{.Verdict.Label}}</span></td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p class="empty">Сборок пока нет. Они появятся, когда CI пришлёт первый отчёт на <code>POST /api/v1/reports</code>.</p>
+{{end}}
+{{end}}

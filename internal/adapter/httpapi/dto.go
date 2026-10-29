@@ -1,0 +1,92 @@
+package httpapi
+
+import (
+	"time"
+
+	"grates/internal/domain"
+	"grates/internal/usecase"
+)
+
+// reportRequest — тело POST /api/v1/reports. Отдельный тип (DTO), а не
+// domain.Report с json-тегами: формат API может меняться независимо
+// от доменной модели, а домен не знает про JSON.
+type reportRequest struct {
+	Project     string          `json:"project"`
+	Branch      string          `json:"branch"`
+	BuildNumber int             `json:"build_number"`
+	Platform    string          `json:"platform"`
+	Config      string          `json:"config"`
+	StartedAt   *time.Time      `json:"started_at"`
+	FinishedAt  *time.Time      `json:"finished_at"`
+	Results     []resultRequest `json:"results"`
+}
+
+type resultRequest struct {
+	Test       string `json:"test"`
+	Status     string `json:"status"`
+	DurationMs *int   `json:"duration_ms"`
+	Error      string `json:"error"`
+}
+
+func (r reportRequest) toDomain() domain.Report {
+	results := make([]domain.TestResult, len(r.Results))
+	for i, res := range r.Results {
+		results[i] = domain.TestResult{
+			Test:       res.Test,
+			Status:     domain.Status(res.Status),
+			DurationMs: res.DurationMs,
+			Error:      res.Error,
+		}
+	}
+	return domain.Report{
+		Project:     r.Project,
+		Branch:      r.Branch,
+		BuildNumber: r.BuildNumber,
+		Platform:    r.Platform,
+		Config:      r.Config,
+		StartedAt:   r.StartedAt,
+		FinishedAt:  r.FinishedAt,
+		Results:     results,
+	}
+}
+
+// reportResponse — ответ 201 на принятый отчёт.
+type reportResponse struct {
+	RunID   int64           `json:"run_id"`
+	BuildID int64           `json:"build_id"`
+	Summary summaryResponse `json:"summary"`
+	Verdict string          `json:"verdict"`
+}
+
+type summaryResponse struct {
+	Total   int `json:"total"`
+	Passed  int `json:"passed"`
+	Failed  int `json:"failed"`
+	Skipped int `json:"skipped"`
+}
+
+func newReportResponse(res usecase.IngestResult) reportResponse {
+	return reportResponse{
+		RunID:   res.RunID,
+		BuildID: res.BuildID,
+		Summary: summaryResponse{
+			Total:   res.Summary.Total,
+			Passed:  res.Summary.Passed,
+			Failed:  res.Summary.Failed,
+			Skipped: res.Summary.Skipped,
+		},
+		Verdict: string(res.Verdict),
+	}
+}
+
+// errorResponse — единый формат ошибок API.
+type errorResponse struct {
+	Error errorBody `json:"error"`
+	// RunID заполняется только при 409: CI узнаёт, какой прогон уже сохранён.
+	RunID int64 `json:"run_id,omitempty"`
+}
+
+type errorBody struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}

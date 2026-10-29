@@ -3,7 +3,7 @@
 -include .env
 export
 
-.PHONY: db run up down reset-db test lint
+.PHONY: db run up down reset-db test test-integration lint
 
 db: ## Поднять PostgreSQL
 	docker compose up -d --wait db
@@ -27,3 +27,6 @@ test: ## Тесты
 lint: ## gofmt и go vet
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "Не отформатированы gofmt:"; echo "$$out"; exit 1; fi
 	go vet ./...
+
+test-integration: ## Тесты, включая репозиторий на настоящей БД (нужен make db)
+	TEST_DATABASE_URL="$(DATABASE_URL)" go test -count=1 ./...

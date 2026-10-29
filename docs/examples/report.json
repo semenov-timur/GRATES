@@ -1,0 +1,16 @@
+{
+  "project": "SpaceRacer",
+  "branch": "main",
+  "build_number": 1235,
+  "platform": "PS5",
+  "config": "Development",
+  "started_at": "2026-10-28T23:10:00Z",
+  "finished_at": "2026-10-28T23:42:00Z",
+  "results": [
+    { "test": "Boot.MainMenuOpens",     "status": "passed",  "duration_ms": 4200 },
+    { "test": "Level1.PlayerCanFinish", "status": "failed",  "duration_ms": 61000,
+      "error": "Timeout: игрок не дошёл до финиша за 60 секунд" },
+    { "test": "Save.LoadAfterSave",     "status": "passed",  "duration_ms": 8300 },
+    { "test": "Shop.BuyItem",           "status": "skipped" }
+  ]
+}

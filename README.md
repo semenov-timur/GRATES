@@ -39,6 +39,28 @@ DB_PORT=5434
 DATABASE_URL=postgres://grates:grates@localhost:5434/grates?sslmode=disable
 ```
 
+## Отправка отчёта
+
+```sh
+curl -X POST -H 'Content-Type: application/json' \
+     --data @docs/examples/report.json localhost:8080/api/v1/reports
+```
+
+Ответ `201 Created`:
+
+```json
+{"run_id":1,"build_id":1,"summary":{"total":4,"passed":2,"failed":1,"skipped":1},"verdict":"red"}
+```
+
+Повторная отправка того же прогона (сборка + платформа + конфигурация) вернёт `409` с `run_id` уже сохранённого прогона.
+
+## Страницы
+
+| Путь | Что показывает |
+|---|---|
+| `/builds` | Список сборок: номер, проект, ветка, платформы, пройдено/всего, вердикт |
+| `/` | Перенаправляет на `/builds` |
+
 ## Команды
 
 | Make | Без make | Что делает |
@@ -48,7 +70,8 @@ DATABASE_URL=postgres://grates:grates@localhost:5434/grates?sslmode=disable
 | `make up` | `docker compose up -d --build` | Поднять всё в Docker |
 | `make down` | `docker compose down` | Остановить контейнеры |
 | `make reset-db` | `docker compose down -v && docker compose up -d db` | Удалить данные БД и поднять заново |
-| `make test` | `go test ./...` | Тесты |
+| `make test` | `go test ./...` | Тесты (без БД) |
+| `make test-integration` | `TEST_DATABASE_URL=… go test -count=1 ./...` | Тесты, включая репозиторий на настоящей БД (нужен `make db`) |
 | `make lint` | `gofmt -l . && go vet ./...` | Проверки |
 
 Без make переменные из `.env` нужно задать в окружении самостоятельно (или оставить значения по умолчанию).
@@ -65,10 +88,16 @@ DATABASE_URL=postgres://grates:grates@localhost:5434/grates?sslmode=disable
 ## Структура
 
 ```
-cmd/server/          точка входа, сборка зависимостей
-internal/infra/      конфиг, подключение к БД и миграции, HTTP-сервер
-migrations/          SQL-миграции (встраиваются в бинарник)
-docs/                решения, отчёт, материалы курсовой
+cmd/server/              точка входа, сборка зависимостей
+internal/domain/         сущности и бизнес-правила
+internal/usecase/        сценарии и порты (интерфейсы хранилища)
+internal/adapter/httpapi JSON API для CI
+internal/adapter/web     HTML-страницы
+internal/adapter/postgres  репозитории на SQL
+internal/infra/          конфиг, подключение к БД и миграции, HTTP-сервер
+migrations/              SQL-миграции (встраиваются в бинарник)
+web/                     шаблоны и CSS (встраиваются в бинарник)
+docs/                    решения, отчёт, примеры, материалы курсовой
 ```
 
 Архитектура — Clean Architecture; обоснование решений — в [docs/decisions.md](docs/decisions.md).

@@ -25,10 +25,19 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// NewRouter регистрирует маршруты сервиса.
-func NewRouter(db Pinger, log *slog.Logger) http.Handler {
+// Routes — адаптер, который сам регистрирует свои маршруты
+// (JSON API, HTML-страницы). Так роутер не зависит от конкретных адаптеров.
+type Routes interface {
+	Register(mux *http.ServeMux)
+}
+
+// NewRouter собирает роутер из служебного /healthz и маршрутов адаптеров.
+func NewRouter(db Pinger, log *slog.Logger, routes ...Routes) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", healthz(db, log))
+	for _, r := range routes {
+		r.Register(mux)
+	}
 	return mux
 }
 
