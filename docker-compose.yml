@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: grates
+      POSTGRES_PASSWORD: grates
+      POSTGRES_DB: grates
+    ports:
+      # Порт на хосте меняется через DB_PORT в .env, если 5432 занят
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grates -d grates"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
