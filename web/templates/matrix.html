@@ -1,0 +1,62 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Матрица платформ</h1>
+    <p class="muted">Сборка <a href="{{.BuildURL}}">#{{.Number}}</a> · результаты каждого теста на каждой платформе.
+      Сверху — тесты, которые где-то прошли, а где-то упали.</p>
+  </div>
+</div>
+
+<nav class="tabs" aria-label="Какие тесты показать">
+  {{range .Tabs}}
+  <a href="{{.URL}}"{{if .Active}} class="active" aria-current="page"{{end}}>{{.Label}} <span class="count">{{.Count}}</span></a>
+  {{end}}
+</nav>
+
+{{if .Rows}}
+<div class="table-wrap">
+  <table class="table matrix">
+    <thead>
+      <tr>
+        <th scope="col">Тест</th>
+        {{range .Columns}}
+        <th scope="col" class="mcol">
+          <a href="{{.URL}}">{{.Platform}}</a>
+          <div class="mcol-meta">{{.Config}}</div>
+          <div class="mcol-meta">{{template "verdict" .Verdict}} <span class="nowrap">{{.Passed}}/{{.Total}}</span></div>
+        </th>
+        {{end}}
+      </tr>
+    </thead>
+    <tbody>
+      {{range .Rows}}
+      <tr{{if .Differs}} class="row-diff"{{end}}>
+        <th scope="row">
+          <a href="{{.TestURL}}"><code>{{.Test}}</code></a>
+          {{if .Differs}}<span class="tag tag-diff" title="результат различается между платформами">≠ платформы</span>{{end}}
+        </th>
+        {{range .Cells}}
+        <td class="mcell">
+          {{if .Present}}
+          <a class="mcell-link" href="{{.URL}}" title="{{.Title}}">
+            <span class="cell cell-{{.Status.Class}}" aria-hidden="true">{{.Status.Icon}}</span>
+            <span class="visually-hidden">{{.Title}}</span>
+            {{template "class" .Class}}
+          </a>
+          {{else}}
+          <span class="muted small" title="{{.Title}}">нет</span>
+          {{end}}
+        </td>
+        {{end}}
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+<p class="muted small">Различием считается «прошёл на одной платформе — упал на другой»; пропуск теста на платформе различием не считается. Ячейка ведёт на прогон, имя теста — на его историю.</p>
+{{else if .OnlyDiff}}
+<p class="empty">Все тесты ведут себя одинаково на всех платформах. <a href="{{(index .Tabs 0).URL}}">Показать все тесты</a></p>
+{{else}}
+<p class="empty">В сборке нет результатов.</p>
+{{end}}
+{{end}}

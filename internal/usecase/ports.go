@@ -49,6 +49,9 @@ type BuildReader interface {
 	ListRuns(ctx context.Context, buildID int64) ([]domain.Run, error)
 	// ListNotableResults — упавшие и исправленные тесты во всех прогонах сборки.
 	ListNotableResults(ctx context.Context, buildID int64) ([]BuildResult, error)
+	// ListBuildResults — все результаты всех прогонов сборки,
+	// по имени теста, затем по платформе и конфигурации.
+	ListBuildResults(ctx context.Context, buildID int64) ([]BuildResult, error)
 }
 
 // RunReader читает прогоны и их результаты.

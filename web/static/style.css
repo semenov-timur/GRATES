@@ -418,3 +418,37 @@ section > h2:first-child { margin-top: 28px; }
 .meter span { display: block; height: 100%; background: var(--yellow); }
 
 p.panel { margin: 0 0 16px; }
+
+/* ---- Матрица платформ ---- */
+.matrix th[scope="row"] {
+  /* Имя теста остаётся на месте при горизонтальной прокрутке на узком экране. */
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 220px;
+  background: var(--surface);
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+  font-size: inherit;
+}
+.matrix tbody tr:hover th[scope="row"] { background: #f8f9fb; }
+.matrix .mcol { text-align: center; text-transform: none; letter-spacing: 0; font-size: 0.9rem; color: var(--text); }
+.mcol-meta { margin-top: 2px; font-weight: 400; color: var(--muted); font-size: 0.8rem; }
+.matrix td.mcell { text-align: center; vertical-align: middle; }
+.mcell-link { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; }
+.mcell-link:hover { text-decoration: none; }
+.mcell-link .tag { font-size: 0.7rem; padding: 0 5px; }
+
+.row-diff th[scope="row"] { box-shadow: inset 4px 0 0 var(--yellow); }
+.tag-diff { margin-left: 6px; background: var(--yellow-bg); color: var(--yellow-text); border-color: #f5dc9a; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

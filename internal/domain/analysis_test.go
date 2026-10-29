@@ -246,3 +246,25 @@ func TestAnalyzeHistoryWindow(t *testing.T) {
 		t.Errorf("окно 10: %s, want flaky", c)
 	}
 }
+
+func TestPlatformsDiffer(t *testing.T) {
+	tests := []struct {
+		statuses string
+		want     bool
+	}{
+		{"", false},
+		{"PPPP", false},
+		{"FFFF", false},
+		{"PPPF", true}, // падает только на одной платформе
+		{"FP", true},
+		{"PPPS", false}, // пропуск на одной платформе — не различие
+		{"FFFS", false},
+		{"PSF", true},
+		{"SSSS", false},
+	}
+	for _, tt := range tests {
+		if got := PlatformsDiffer(seq(tt.statuses)); got != tt.want {
+			t.Errorf("PlatformsDiffer(%s) = %v, want %v", tt.statuses, got, tt.want)
+		}
+	}
+}

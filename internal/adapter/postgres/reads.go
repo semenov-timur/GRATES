@@ -130,6 +130,17 @@ func (s *Store) ListRuns(ctx context.Context, buildID int64) ([]domain.Run, erro
 
 // ListNotableResults реализует usecase.BuildReader.
 func (s *Store) ListNotableResults(ctx context.Context, buildID int64) ([]usecase.BuildResult, error) {
+	return s.buildResults(ctx, buildID, true)
+}
+
+// ListBuildResults реализует usecase.BuildReader.
+func (s *Store) ListBuildResults(ctx context.Context, buildID int64) ([]usecase.BuildResult, error) {
+	return s.buildResults(ctx, buildID, false)
+}
+
+// buildResults — результаты прогонов сборки; notableOnly оставляет только
+// упавшие и исправленные. Один запрос с параметром вместо двух копий SQL.
+func (s *Store) buildResults(ctx context.Context, buildID int64, notableOnly bool) ([]usecase.BuildResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 
@@ -139,10 +150,11 @@ func (s *Store) ListNotableResults(ctx context.Context, buildID int64) ([]usecas
 		FROM test_results tr
 		JOIN runs r ON r.id = tr.run_id
 		JOIN tests t ON t.id = tr.test_id
-		WHERE r.build_id = $1 AND (tr.status = 'failed' OR tr.classification = 'fixed')
-		ORDER BY t.name, r.platform, r.config`, buildID)
+		WHERE r.build_id = $1
+		  AND (NOT $2 OR tr.status = 'failed' OR tr.classification = 'fixed')
+		ORDER BY t.name, r.platform, r.config`, buildID, notableOnly)
 	if err != nil {
-		return nil, fmt.Errorf("запрос упавших тестов: %w", err)
+		return nil, fmt.Errorf("запрос результатов сборки: %w", err)
 	}
 	res, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (usecase.BuildResult, error) {
 		var f usecase.BuildResult
@@ -151,7 +163,7 @@ func (s *Store) ListNotableResults(ctx context.Context, buildID int64) ([]usecas
 		return f, err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("чтение упавших тестов: %w", err)
+		return nil, fmt.Errorf("чтение результатов сборки: %w", err)
 	}
 	return res, nil
 }

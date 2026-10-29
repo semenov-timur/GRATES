@@ -187,3 +187,21 @@ func passFailOnly(seq []Status) []Status {
 		return s != StatusPassed && s != StatusFailed
 	})
 }
+
+// PlatformsDiffer — различается ли результат теста между платформами
+// (прогонами одной сборки): где-то прошёл, а где-то упал. Пропуски не
+// считаются различием — тест, который на платформе намеренно не
+// запускается (например, онлайн-функция на портативной консоли), не
+// должен засорять список платформенных проблем.
+func PlatformsDiffer(statuses []Status) bool {
+	passed, failed := false, false
+	for _, s := range statuses {
+		switch s {
+		case StatusPassed:
+			passed = true
+		case StatusFailed:
+			failed = true
+		}
+	}
+	return passed && failed
+}

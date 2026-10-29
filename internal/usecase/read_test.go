@@ -15,6 +15,7 @@ type fakeBuilds struct {
 	gotLimit, gotOffs int
 	runs              []domain.Run
 	notable           []BuildResult
+	all               []BuildResult
 	err               error
 }
 
@@ -39,6 +40,9 @@ func (f *fakeBuilds) GetBuild(_ context.Context, id int64) (domain.Build, error)
 func (f *fakeBuilds) ListRuns(context.Context, int64) ([]domain.Run, error) { return f.runs, nil }
 func (f *fakeBuilds) ListNotableResults(context.Context, int64) ([]BuildResult, error) {
 	return f.notable, nil
+}
+func (f *fakeBuilds) ListBuildResults(context.Context, int64) ([]BuildResult, error) {
+	return f.all, nil
 }
 
 func TestListBuildsPagination(t *testing.T) {
@@ -226,5 +230,54 @@ func TestListFlaky(t *testing.T) {
 	}
 	if got[1].Platform != "PS5" || got[1].Flips != 3 {
 		t.Errorf("второй: %+v", got[1])
+	}
+}
+
+func TestGetPlatformMatrix(t *testing.T) {
+	r := func(testID int64, name string, runID int64, s domain.Status) BuildResult {
+		return BuildResult{ResultRow: ResultRow{TestID: testID, Test: name, Status: s}, RunID: runID}
+	}
+	f := &fakeBuilds{
+		runs: []domain.Run{{ID: 10, Platform: "PC"}, {ID: 11, Platform: "PS5"}, {ID: 12, Platform: "Switch"}},
+		// Хранилище отдаёт по имени теста; у Shop.Online нет результата на Switch.
+		all: []BuildResult{
+			r(1, "Boot.Menu", 10, "passed"), r(1, "Boot.Menu", 11, "passed"), r(1, "Boot.Menu", 12, "passed"),
+			r(2, "Level2.Boss", 10, "failed"), r(2, "Level2.Boss", 11, "failed"), r(2, "Level2.Boss", 12, "failed"),
+			r(3, "Online.Board", 10, "passed"), r(3, "Online.Board", 11, "passed"), r(3, "Online.Board", 12, "skipped"),
+			r(4, "Save.Load", 10, "passed"), r(4, "Save.Load", 11, "passed"), r(4, "Save.Load", 12, "failed"),
+			r(5, "Shop.Online", 11, "passed"), r(5, "Shop.Online", 10, "failed"),
+		},
+	}
+
+	m, err := NewGetPlatformMatrix(f).Execute(context.Background(), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var order []string
+	for _, row := range m.Rows {
+		order = append(order, row.Test)
+	}
+	// Различающиеся (по имени) → падающие везде → остальные.
+	want := []string{"Save.Load", "Shop.Online", "Level2.Boss", "Boot.Menu", "Online.Board"}
+	if !slices.Equal(order, want) {
+		t.Errorf("порядок %v, want %v", order, want)
+	}
+	if m.TotalTests != 5 || m.DiffTests != 2 {
+		t.Errorf("всего %d, различаются %d", m.TotalTests, m.DiffTests)
+	}
+
+	shop := m.Rows[1]
+	// Ячейки выровнены по колонкам независимо от порядка во входных данных.
+	if !shop.Cells[0].Present || shop.Cells[0].Status != "failed" || shop.Cells[1].Status != "passed" || shop.Cells[2].Present {
+		t.Errorf("ячейки Shop.Online: %+v", shop.Cells)
+	}
+	if save := m.Rows[0]; !save.Differs || save.Failed != 1 || save.Cells[2].RunID != 12 {
+		t.Errorf("Save.Load: %+v", save)
+	}
+
+	only, _ := NewGetPlatformMatrix(f).Execute(context.Background(), 1, true)
+	if len(only.Rows) != 2 || only.TotalTests != 5 || !only.OnlyDiff {
+		t.Errorf("только различия: %d строк, всего %d", len(only.Rows), only.TotalTests)
 	}
 }

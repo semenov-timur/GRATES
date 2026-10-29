@@ -244,6 +244,24 @@ func TestStoreReads(t *testing.T) {
 		}
 	})
 
+	t.Run("все результаты сборки для матрицы", func(t *testing.T) {
+		all, err := s.ListBuildResults(ctx, b3.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, r := range all {
+			got = append(got, r.Test+"/"+r.Platform+":"+string(r.Status))
+		}
+		want := []string{
+			"Boot.MainMenuOpens/PC:passed", "Boot.MainMenuOpens/Switch:passed",
+			"Save.LoadAfterSave/PC:passed", "Save.LoadAfterSave/Switch:failed",
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("результаты %v, want %v", got, want)
+		}
+	})
+
 	t.Run("история теста", func(t *testing.T) {
 		failed, _ := s.ListNotableResults(ctx, b3.ID)
 		testID := failed[0].TestID

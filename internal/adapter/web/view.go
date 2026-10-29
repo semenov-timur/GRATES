@@ -122,6 +122,9 @@ func pct(part, total int) int {
 func buildURL(id int64) string { return "/builds/" + strconv.FormatInt(id, 10) }
 func runURL(id int64) string   { return "/runs/" + strconv.FormatInt(id, 10) }
 func testURL(id int64) string  { return "/tests/" + strconv.FormatInt(id, 10) }
+func matrixURL(buildID int64) string {
+	return buildURL(buildID) + "/matrix"
+}
 
 func buildLabel(b domain.Build) string {
 	return fmt.Sprintf("%s · %s · #%d", b.Project, b.Branch, b.Number)
@@ -267,6 +270,7 @@ func newBuildsPage(p usecase.BuildsPage, f usecase.BuildFilter, loc *time.Locati
 
 type buildPage struct {
 	layout
+	MatrixURL string
 	Number    int
 	Project   string
 	Branch    string
@@ -335,6 +339,7 @@ func newBuildPage(d usecase.BuildDetails, loc *time.Location) buildPage {
 			Nav:    "builds",
 			Crumbs: []crumb{{Label: "Сборки", URL: "/builds"}, {Label: buildLabel(b)}},
 		},
+		MatrixURL: matrixURL(b.ID),
 		Number:    b.Number,
 		Project:   b.Project,
 		Branch:    b.Branch,
@@ -345,6 +350,111 @@ func newBuildPage(d usecase.BuildDetails, loc *time.Location) buildPage {
 		Failed:    newFailedRows(d.Failed),
 		Fixed:     newFailedRows(d.Fixed),
 	}
+}
+
+// ---- Матрица платформ ----
+
+type matrixPage struct {
+	layout
+	BuildURL   string
+	Number     int
+	Columns    []matrixColumn
+	Rows       []matrixRow
+	TotalTests int
+	DiffTests  int
+	Tabs       []tab
+	OnlyDiff   bool
+}
+
+type matrixColumn struct {
+	URL      string
+	Platform string
+	Config   string
+	Passed   int
+	Total    int
+	Verdict  verdictView
+}
+
+type matrixRow struct {
+	TestURL string
+	Test    string
+	Differs bool
+	Cells   []matrixCell
+}
+
+type matrixCell struct {
+	Present bool
+	URL     string
+	Status  statusView
+	Class   classView
+	Title   string
+}
+
+// maxTitleError — сколько символов ошибки показывать во всплывающей подсказке.
+const maxTitleError = 300
+
+func newMatrixPage(m usecase.PlatformMatrix) matrixPage {
+	cols := make([]matrixColumn, len(m.Columns))
+	for i, r := range m.Columns {
+		cols[i] = matrixColumn{
+			URL: runURL(r.ID), Platform: r.Platform, Config: r.Config,
+			Passed: r.Summary.Passed, Total: r.Summary.Total, Verdict: newVerdictView(r.Verdict),
+		}
+	}
+
+	rows := make([]matrixRow, len(m.Rows))
+	for i, row := range m.Rows {
+		cells := make([]matrixCell, len(row.Cells))
+		for j, c := range row.Cells {
+			if !c.Present {
+				cells[j] = matrixCell{Title: m.Columns[j].Platform + " · тест не запускался"}
+				continue
+			}
+			st, cl := newStatusView(c.Status), newClassView(c.Classification)
+			title := m.Columns[j].Platform + " · " + st.Label
+			if cl.Label != "" {
+				title += " · " + cl.Label
+			}
+			if c.Error != "" {
+				title += "\n" + truncateRunes(c.Error, maxTitleError)
+			}
+			cells[j] = matrixCell{Present: true, URL: runURL(c.RunID), Status: st, Class: cl, Title: title}
+		}
+		rows[i] = matrixRow{TestURL: testURL(row.TestID), Test: row.Test, Differs: row.Differs, Cells: cells}
+	}
+
+	base := matrixURL(m.Build.ID)
+	b := m.Build
+	return matrixPage{
+		layout: layout{
+			Title: fmt.Sprintf("Матрица платформ · сборка #%d", b.Number),
+			Nav:   "builds",
+			Crumbs: []crumb{
+				{Label: "Сборки", URL: "/builds"},
+				{Label: buildLabel(b), URL: buildURL(b.ID)},
+				{Label: "Матрица платформ"},
+			},
+		},
+		BuildURL:   buildURL(b.ID),
+		Number:     b.Number,
+		Columns:    cols,
+		Rows:       rows,
+		TotalTests: m.TotalTests,
+		DiffTests:  m.DiffTests,
+		OnlyDiff:   m.OnlyDiff,
+		Tabs: []tab{
+			{Label: "Все тесты", Count: m.TotalTests, URL: base, Active: !m.OnlyDiff},
+			{Label: "Только различия", Count: m.DiffTests, URL: base + "?only=diff", Active: m.OnlyDiff},
+		},
+	}
+}
+
+func truncateRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
 }
 
 // ---- Прогон ----

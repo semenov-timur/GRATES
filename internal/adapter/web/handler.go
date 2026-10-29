@@ -37,6 +37,10 @@ type (
 	TestHistoryGetter interface {
 		Execute(ctx context.Context, id int64) (usecase.TestHistory, error)
 	}
+	// MatrixGetter — матрица «тест × платформа».
+	MatrixGetter interface {
+		Execute(ctx context.Context, buildID int64, onlyDiff bool) (usecase.PlatformMatrix, error)
+	}
 	// FlakyLister — нестабильные тесты.
 	FlakyLister interface {
 		Execute(ctx context.Context) ([]usecase.FlakyTest, error)
@@ -50,6 +54,7 @@ type UseCases struct {
 	GetRun         RunGetter
 	GetTestHistory TestHistoryGetter
 	ListFlaky      FlakyLister
+	GetMatrix      MatrixGetter
 }
 
 // Handler обслуживает HTML-страницы и статику.
@@ -64,7 +69,7 @@ type Handler struct {
 
 // pageNames — страницы; каждая разбирается вместе с layout.html
 // в отдельный набор шаблонов, чтобы блоки "content" не конфликтовали.
-var pageNames = []string{"builds", "build", "run", "test", "flaky", "error"}
+var pageNames = []string{"builds", "build", "matrix", "run", "test", "flaky", "error"}
 
 // NewHandler разбирает шаблоны из assets (templates/*.html, static/*).
 // Ошибка в шаблоне обнаруживается при старте сервиса, а не на запросе.
@@ -103,6 +108,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /builds", h.builds)
 	mux.HandleFunc("GET /builds/{id}", h.build)
+	mux.HandleFunc("GET /builds/{id}/matrix", h.matrix)
 	mux.HandleFunc("GET /runs/{id}", h.run)
 	mux.HandleFunc("GET /tests/{id}", h.test)
 	mux.HandleFunc("GET /flaky", h.flaky)
@@ -137,6 +143,20 @@ func (h *Handler) build(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, http.StatusOK, "build", newBuildPage(res, h.loc))
+}
+
+func (h *Handler) matrix(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		h.notFound(w, r)
+		return
+	}
+	res, err := h.uc.GetMatrix.Execute(r.Context(), id, r.URL.Query().Get("only") == "diff")
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	h.render(w, http.StatusOK, "matrix", newMatrixPage(res))
 }
 
 func (h *Handler) run(w http.ResponseWriter, r *http.Request) {

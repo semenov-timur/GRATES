@@ -70,6 +70,7 @@ func run() error {
 		GetRun:         usecase.NewGetRun(store),
 		GetTestHistory: usecase.NewGetTestHistory(store),
 		ListFlaky:      usecase.NewListFlaky(store, analysis),
+		GetMatrix:      usecase.NewGetPlatformMatrix(store),
 	}
 
 	api := httpapi.NewHandler(ingest, log)

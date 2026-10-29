@@ -29,6 +29,8 @@ type fakes struct {
 	gotStatus domain.Status
 	history   usecase.TestHistory
 	flaky     []usecase.FlakyTest
+	matrix    usecase.PlatformMatrix
+	gotOnly   bool
 	err       error
 }
 
@@ -38,7 +40,12 @@ type (
 	runFn     func(context.Context, int64, domain.Status) (usecase.RunDetails, error)
 	historyFn func(context.Context, int64) (usecase.TestHistory, error)
 	flakyFn   func(context.Context) ([]usecase.FlakyTest, error)
+	matrixFn  func(context.Context, int64, bool) (usecase.PlatformMatrix, error)
 )
+
+func (f matrixFn) Execute(ctx context.Context, id int64, only bool) (usecase.PlatformMatrix, error) {
+	return f(ctx, id, only)
+}
 
 func (f flakyFn) Execute(ctx context.Context) ([]usecase.FlakyTest, error) { return f(ctx) }
 
@@ -68,6 +75,10 @@ func (f *fakes) useCases() UseCases {
 		}),
 		GetTestHistory: historyFn(func(context.Context, int64) (usecase.TestHistory, error) { return f.history, f.err }),
 		ListFlaky:      flakyFn(func(context.Context) ([]usecase.FlakyTest, error) { return f.flaky, f.err }),
+		GetMatrix: matrixFn(func(_ context.Context, _ int64, only bool) (usecase.PlatformMatrix, error) {
+			f.gotOnly = only
+			return f.matrix, f.err
+		}),
 	}
 }
 
@@ -179,6 +190,7 @@ func TestBuildPage(t *testing.T) {
 		"Сборка #20", `href="/runs/101"`, `href="/runs/102"`, `href="/tests/55"`,
 		"1 мин 35 с", "8,3 с", "инвентарь пуст", "card-green", "card-red",
 		"tag-regression", "Регрессия", "Исправлены в этой сборке", `href="/tests/56"`, "tag-fixed",
+		`href="/builds/7/matrix"`,
 		`href="/builds">Сборки</a>`) // хлебные крошки ведут назад к списку
 }
 
@@ -242,6 +254,8 @@ func TestNotFoundAndErrors(t *testing.T) {
 		{"сборки нет", "/builds/999", fmt.Errorf("сборка: %w", domain.ErrNotFound), http.StatusNotFound, "Страница не найдена"},
 		{"прогона нет", "/runs/999", domain.ErrNotFound, http.StatusNotFound, "Страница не найдена"},
 		{"теста нет", "/tests/999", domain.ErrNotFound, http.StatusNotFound, "Страница не найдена"},
+		{"матрицы нет", "/builds/999/matrix", domain.ErrNotFound, http.StatusNotFound, "Страница не найдена"},
+		{"нечисловой id матрицы", "/builds/x/matrix", nil, http.StatusNotFound, "Страница не найдена"},
 		{"ошибка БД", "/builds/1", errors.New("db down"), http.StatusInternalServerError, "Ошибка сервера"},
 	}
 	for _, tt := range tests {
@@ -337,4 +351,53 @@ func TestPlural(t *testing.T) {
 			t.Errorf("plural(%d) = %s, want %s", n, got, want)
 		}
 	}
+}
+
+func TestMatrixPage(t *testing.T) {
+	cell := func(runID int64, s domain.Status, c domain.Classification, errText string) usecase.MatrixCell {
+		return usecase.MatrixCell{Present: true, BuildResult: usecase.BuildResult{
+			ResultRow: usecase.ResultRow{Status: s, Classification: c, Error: errText}, RunID: runID}}
+	}
+	f := &fakes{matrix: usecase.PlatformMatrix{
+		Build: build20,
+		Columns: []domain.Run{
+			{ID: 101, Platform: "PC", Config: "Development", Verdict: domain.VerdictGreen, Summary: domain.Summary{Total: 2, Passed: 2}},
+			{ID: 102, Platform: "Switch", Config: "Development", Verdict: domain.VerdictRed, Summary: domain.Summary{Total: 2, Passed: 0, Failed: 1, Skipped: 1}},
+		},
+		Rows: []usecase.MatrixRow{
+			{TestID: 55, Test: "Save.LoadAfterSave", Differs: true, Cells: []usecase.MatrixCell{
+				cell(101, domain.StatusPassed, domain.ClassStable, ""),
+				cell(102, domain.StatusFailed, domain.ClassRegression, "инвентарь пуст"),
+			}},
+			{TestID: 56, Test: "Online.Leaderboard", Cells: []usecase.MatrixCell{
+				cell(101, domain.StatusPassed, domain.ClassStable, ""), {},
+			}},
+		},
+		TotalTests: 2, DiffTests: 1,
+	}}
+
+	code, body := get(t, newMux(t, f), "/builds/7/matrix")
+
+	if code != http.StatusOK || f.gotOnly {
+		t.Fatalf("код = %d, onlyDiff = %v", code, f.gotOnly)
+	}
+	assertContains(t, body,
+		"Матрица платформ", `href="/runs/101">PC</a>`, `href="/runs/102">Switch</a>`, // колонки ведут на прогоны
+		`<tr class="row-diff">`, "≠ платформы", `href="/tests/55"`,
+		"cell cell-passed", "cell cell-failed", "tag-regression",
+		"Switch · Провален · Регрессия\nинвентарь пуст", // подсказка с текстом ошибки
+		"тест не запускался",
+		`href="/builds/7/matrix?only=diff"`, "Только различия",
+		`href="/builds/7">SpaceRacer · main · #20</a>`) // крошки ведут на сборку
+
+	get(t, newMux(t, f), "/builds/7/matrix?only=diff")
+	if !f.gotOnly {
+		t.Error("?only=diff не передан в сценарий")
+	}
+}
+
+func TestMatrixPageNoDifferences(t *testing.T) {
+	f := &fakes{matrix: usecase.PlatformMatrix{Build: build20, OnlyDiff: true, TotalTests: 3}}
+	_, body := get(t, newMux(t, f), "/builds/7/matrix?only=diff")
+	assertContains(t, body, "Все тесты ведут себя одинаково", `href="/builds/7/matrix"`)
 }
