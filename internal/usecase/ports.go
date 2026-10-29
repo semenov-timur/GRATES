@@ -17,6 +17,23 @@ type ReportStore interface {
 	SaveRun(ctx context.Context, rep domain.Report, a domain.RunAnalysis) (domain.SavedRun, error)
 }
 
+// HistoryReader читает историю результатов для анализа нового отчёта.
+type HistoryReader interface {
+	// PreviousStatuses — до limit последних статусов passed/failed каждого
+	// теста из tests с тем же ключом истории в сборках с номером меньше
+	// buildNumber, от старых к новым. Тесты без истории в ответ не попадают.
+	PreviousStatuses(ctx context.Context, key domain.RunKey, buildNumber, limit int,
+		tests []string) (map[string][]domain.Status, error)
+}
+
+// FlakyReader читает недавнюю историю всех тестов для поиска нестабильных.
+type FlakyReader interface {
+	// RecentStatuses — до perKey последних результатов passed/failed каждого
+	// теста по каждому ключу истории, сгруппированные по тесту и ключу,
+	// внутри группы — от старых сборок к новым.
+	RecentStatuses(ctx context.Context, perKey int) ([]StatusPoint, error)
+}
+
 // BuildReader читает сборки. Методы, ищущие запись по id, возвращают
 // domain.ErrNotFound, если её нет.
 type BuildReader interface {
@@ -30,8 +47,8 @@ type BuildReader interface {
 	GetBuild(ctx context.Context, id int64) (domain.Build, error)
 	// ListRuns — прогоны сборки по платформам и конфигурациям.
 	ListRuns(ctx context.Context, buildID int64) ([]domain.Run, error)
-	// ListFailedResults — упавшие тесты во всех прогонах сборки.
-	ListFailedResults(ctx context.Context, buildID int64) ([]FailedResult, error)
+	// ListNotableResults — упавшие и исправленные тесты во всех прогонах сборки.
+	ListNotableResults(ctx context.Context, buildID int64) ([]BuildResult, error)
 }
 
 // RunReader читает прогоны и их результаты.
@@ -59,10 +76,12 @@ type BuildFilter struct {
 
 // BuildOverview — сборка со сводкой по всем её прогонам.
 type BuildOverview struct {
-	Build     domain.Build
-	Platforms []string
-	Summary   domain.Summary
-	Verdict   domain.Verdict
+	Build       domain.Build
+	Platforms   []string
+	Summary     domain.Summary
+	RunVerdicts []domain.Verdict
+	// Verdict вычисляет сценарий по RunVerdicts.
+	Verdict domain.Verdict
 }
 
 // ResultRow — результат теста в прогоне вместе с id теста (для ссылок).
@@ -72,10 +91,12 @@ type ResultRow struct {
 	Status     domain.Status
 	DurationMs *int
 	Error      string
+	// Classification пуста для результатов, принятых до появления анализа.
+	Classification domain.Classification
 }
 
-// FailedResult — упавший тест в одном из прогонов сборки.
-type FailedResult struct {
+// BuildResult — результат теста в одном из прогонов сборки.
+type BuildResult struct {
 	ResultRow
 	RunID    int64
 	Platform string
@@ -84,13 +105,27 @@ type FailedResult struct {
 
 // HistoryEntry — результат теста в одной из сборок.
 type HistoryEntry struct {
-	BuildID     int64
-	BuildNumber int
+	BuildID        int64
+	BuildNumber    int
+	Branch         string
+	RunID          int64
+	Platform       string
+	Config         string
+	Status         domain.Status
+	DurationMs     *int
+	Error          string
+	Classification domain.Classification
+}
+
+// StatusPoint — статус теста в одной сборке по одному ключу истории.
+type StatusPoint struct {
+	TestID      int64
+	Test        string
+	Project     string
 	Branch      string
-	RunID       int64
 	Platform    string
 	Config      string
+	BuildID     int64
+	BuildNumber int
 	Status      domain.Status
-	DurationMs  *int
-	Error       string
 }

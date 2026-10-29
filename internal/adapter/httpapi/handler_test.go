@@ -63,8 +63,12 @@ const validBody = `{
 func TestPostReportCreated(t *testing.T) {
 	ing := &fakeIngester{res: usecase.IngestResult{
 		RunID: 10, BuildID: 2,
-		Summary: domain.Summary{Total: 2, Passed: 1, Failed: 1},
-		Verdict: domain.VerdictRed,
+		Analysis: domain.RunAnalysis{
+			Summary:     domain.Summary{Total: 2, Passed: 1, Failed: 1},
+			Verdict:     domain.VerdictRed,
+			Regressions: []string{"Level1.PlayerCanFinish"},
+			// Остальные списки nil — в JSON должны стать [].
+		},
 	}}
 
 	rec := post(t, ing, validBody)
@@ -72,7 +76,8 @@ func TestPostReportCreated(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("код = %d, тело %s", rec.Code, rec.Body)
 	}
-	want := `{"run_id":10,"build_id":2,"summary":{"total":2,"passed":1,"failed":1,"skipped":0},"verdict":"red"}`
+	want := `{"run_id":10,"build_id":2,"summary":{"total":2,"passed":1,"failed":1,"skipped":0},"verdict":"red",` +
+		`"analysis":{"regressions":["Level1.PlayerCanFinish"],"flaky":[],"still_failing":[],"fixed":[]}}`
 	if got := strings.TrimSpace(rec.Body.String()); got != want {
 		t.Errorf("тело =\n%s\nwant\n%s", got, want)
 	}

@@ -1,0 +1,47 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Нестабильные тесты</h1>
+    <p class="muted">Тесты, которые «мигают» между «пройден» и «провален» без видимой причины. Их падения не делают вердикт красным — сборка получает жёлтый вердикт.</p>
+  </div>
+</div>
+
+<p class="panel small">
+  Тест считается нестабильным, если среди его последних {{.Window}} результатов на платформе
+  не меньше {{.MinRuns}} прогонов и не меньше {{.MinFlips}} переключений между «пройден» и «провален».
+  <strong>Flaky-score</strong> — доля переключений: 0 — тест ведёт себя стабильно, 1 — меняет статус в каждой сборке.
+</p>
+
+{{if .Tests}}
+<div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr><th>Тест</th><th>Платформа</th><th>Flaky-score</th><th class="num">Переключений</th><th>Последние результаты</th></tr>
+    </thead>
+    <tbody>
+      {{range .Tests}}
+      <tr>
+        <td>
+          <a href="{{.TestURL}}"><code>{{.Test}}</code></a>
+          <div class="muted small">{{.Project}} · {{.Branch}}</div>
+        </td>
+        <td class="nowrap">{{.Platform}} <span class="muted small">{{.Config}}</span></td>
+        <td class="nowrap">
+          <span class="score">{{.Score}}</span>
+          <span class="meter" aria-hidden="true"><span style="width: {{.ScorePct}}%"></span></span>
+        </td>
+        <td class="num nowrap">{{.Flips}}<div class="muted small">{{.RunsNote}}</div></td>
+        <td>
+          <div class="strip" role="list" aria-label="Результаты от старых сборок к новым">
+            {{range .Cells}}<a role="listitem" class="cell cell-{{.Status.Class}}" href="{{.URL}}" title="{{.Title}}" aria-label="{{.Title}}">{{.Status.Icon}}</a>{{end}}
+          </div>
+        </td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+</div>
+{{else}}
+<p class="empty">Нестабильных тестов нет — или истории пока слишком мало, чтобы о них судить.</p>
+{{end}}
+{{end}}

@@ -33,25 +33,6 @@ func TestSummarize(t *testing.T) {
 	}
 }
 
-func TestSimpleVerdict(t *testing.T) {
-	tests := []struct {
-		name string
-		s    Summary
-		want Verdict
-	}{
-		{name: "нет падений", s: Summary{Total: 3, Passed: 2, Skipped: 1}, want: VerdictGreen},
-		{name: "одно падение", s: Summary{Total: 3, Passed: 2, Failed: 1}, want: VerdictRed},
-		{name: "все пропущены", s: Summary{Total: 2, Skipped: 2}, want: VerdictGreen},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := SimpleVerdict(tt.s); got != tt.want {
-				t.Errorf("SimpleVerdict(%+v) = %s, want %s", tt.s, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestRunExistsError(t *testing.T) {
 	err := fmt.Errorf("сохранение: %w", &RunExistsError{RunID: 42})
 

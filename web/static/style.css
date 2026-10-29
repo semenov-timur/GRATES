@@ -386,3 +386,35 @@ section > h2:first-child { margin-top: 28px; }
   .filters label, .filters select { width: 100%; }
   .counts { gap: 8px 20px; }
 }
+
+/* ---- Классификация результатов и flaky-score ---- */
+.tag {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: help;
+}
+.tag-regression    { background: var(--red);       color: #fff; }
+.tag-still-failing { background: var(--red-bg);    color: var(--red-text); border-color: #f5c2c0; }
+.tag-flaky         { background: var(--yellow-bg); color: var(--yellow-text); border-color: #f5dc9a; }
+.tag-fixed         { background: var(--green-bg);  color: var(--green-text); border-color: #b9e5c5; }
+
+.score { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.meter {
+  display: inline-block;
+  width: 64px;
+  height: 6px;
+  margin-left: 8px;
+  vertical-align: middle;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--grey-bg);
+}
+.meter span { display: block; height: 100%; background: var(--yellow); }
+
+p.panel { margin: 0 0 16px; }

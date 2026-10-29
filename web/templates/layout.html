@@ -12,6 +12,7 @@
       <a class="logo" href="/builds">GRATES<span class="logo-sub">результаты автотестов</span></a>
       <nav class="nav" aria-label="Основное меню">
         <a href="/builds"{{if eq .Nav "builds"}} class="active" aria-current="page"{{end}}>Сборки</a>
+        <a href="/flaky"{{if eq .Nav "flaky"}} class="active" aria-current="page"{{end}}>Нестабильные тесты</a>
       </nav>
     </div>
   </header>
@@ -39,6 +40,8 @@
 {{/* Общие фрагменты, которыми пользуются страницы. */}}
 
 {{define "verdict"}}<span class="badge badge-{{.Class}}">{{.Label}}</span>{{end}}
+
+{{define "class"}}{{if .Label}}<span class="tag tag-{{.Class}}" title="{{.Hint}}">{{.Label}}</span>{{end}}{{end}}
 
 {{define "status"}}<span class="status status-{{.Class}}"><span aria-hidden="true">{{.Icon}}</span> {{.Label}}</span>{{end}}
 

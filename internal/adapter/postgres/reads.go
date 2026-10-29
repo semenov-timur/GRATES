@@ -31,7 +31,8 @@ func (s *Store) ListBuilds(ctx context.Context, f usecase.BuildFilter, limit, of
 	rows, err := s.pool.Query(ctx, `
 		SELECT b.id, b.project, b.branch, b.number, b.created_at,
 		       array_agg(DISTINCT r.platform ORDER BY r.platform),
-		       sum(r.total), sum(r.passed), sum(r.failed), sum(r.skipped)
+		       sum(r.total), sum(r.passed), sum(r.failed), sum(r.skipped),
+		       array_agg(r.verdict)
 		FROM builds b
 		JOIN runs r ON r.build_id = b.id
 		WHERE `+buildFilterSQL+`
@@ -47,7 +48,8 @@ func (s *Store) ListBuilds(ctx context.Context, f usecase.BuildFilter, limit, of
 		var o usecase.BuildOverview
 		err := row.Scan(&o.Build.ID, &o.Build.Project, &o.Build.Branch, &o.Build.Number, &o.Build.CreatedAt,
 			&o.Platforms,
-			&o.Summary.Total, &o.Summary.Passed, &o.Summary.Failed, &o.Summary.Skipped)
+			&o.Summary.Total, &o.Summary.Passed, &o.Summary.Failed, &o.Summary.Skipped,
+			&o.RunVerdicts)
 		return o, err
 	})
 	if err != nil {
@@ -126,25 +128,26 @@ func (s *Store) ListRuns(ctx context.Context, buildID int64) ([]domain.Run, erro
 	return runs, nil
 }
 
-// ListFailedResults реализует usecase.BuildReader.
-func (s *Store) ListFailedResults(ctx context.Context, buildID int64) ([]usecase.FailedResult, error) {
+// ListNotableResults реализует usecase.BuildReader.
+func (s *Store) ListNotableResults(ctx context.Context, buildID int64) ([]usecase.BuildResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx, `
 		SELECT t.id, t.name, tr.status, tr.duration_ms, coalesce(tr.error_message, ''),
-		       r.id, r.platform, r.config
+		       coalesce(tr.classification, ''), r.id, r.platform, r.config
 		FROM test_results tr
 		JOIN runs r ON r.id = tr.run_id
 		JOIN tests t ON t.id = tr.test_id
-		WHERE r.build_id = $1 AND tr.status = 'failed'
+		WHERE r.build_id = $1 AND (tr.status = 'failed' OR tr.classification = 'fixed')
 		ORDER BY t.name, r.platform, r.config`, buildID)
 	if err != nil {
 		return nil, fmt.Errorf("запрос упавших тестов: %w", err)
 	}
-	res, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (usecase.FailedResult, error) {
-		var f usecase.FailedResult
-		err := row.Scan(&f.TestID, &f.Test, &f.Status, &f.DurationMs, &f.Error, &f.RunID, &f.Platform, &f.Config)
+	res, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (usecase.BuildResult, error) {
+		var f usecase.BuildResult
+		err := row.Scan(&f.TestID, &f.Test, &f.Status, &f.DurationMs, &f.Error, &f.Classification,
+			&f.RunID, &f.Platform, &f.Config)
 		return f, err
 	})
 	if err != nil {
@@ -179,7 +182,8 @@ func (s *Store) ListRunResults(ctx context.Context, runID int64, status domain.S
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT t.id, t.name, tr.status, tr.duration_ms, coalesce(tr.error_message, '')
+		SELECT t.id, t.name, tr.status, tr.duration_ms, coalesce(tr.error_message, ''),
+		       coalesce(tr.classification, '')
 		FROM test_results tr
 		JOIN tests t ON t.id = tr.test_id
 		WHERE tr.run_id = $1 AND ($2 = '' OR tr.status = $2)
@@ -190,7 +194,7 @@ func (s *Store) ListRunResults(ctx context.Context, runID int64, status domain.S
 	}
 	res, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (usecase.ResultRow, error) {
 		var r usecase.ResultRow
-		return r, row.Scan(&r.TestID, &r.Test, &r.Status, &r.DurationMs, &r.Error)
+		return r, row.Scan(&r.TestID, &r.Test, &r.Status, &r.DurationMs, &r.Error, &r.Classification)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("чтение результатов: %w", err)
@@ -220,10 +224,11 @@ func (s *Store) TestHistory(ctx context.Context, testID int64, perKey int) ([]us
 	defer cancel()
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT build_id, number, branch, run_id, platform, config, status, duration_ms, error_message
+		SELECT build_id, number, branch, run_id, platform, config, status, duration_ms, error_message, classification
 		FROM (
 			SELECT b.id AS build_id, b.number, b.branch, r.id AS run_id, r.platform, r.config,
 			       tr.status, tr.duration_ms, coalesce(tr.error_message, '') AS error_message,
+			       coalesce(tr.classification, '') AS classification,
 			       row_number() OVER (PARTITION BY b.branch, r.platform, r.config ORDER BY b.number DESC) AS rn
 			FROM test_results tr
 			JOIN runs r ON r.id = tr.run_id
@@ -238,11 +243,92 @@ func (s *Store) TestHistory(ctx context.Context, testID int64, perKey int) ([]us
 	res, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (usecase.HistoryEntry, error) {
 		var e usecase.HistoryEntry
 		err := row.Scan(&e.BuildID, &e.BuildNumber, &e.Branch, &e.RunID, &e.Platform, &e.Config,
-			&e.Status, &e.DurationMs, &e.Error)
+			&e.Status, &e.DurationMs, &e.Error, &e.Classification)
 		return e, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("чтение истории: %w", err)
 	}
 	return res, nil
+}
+
+// PreviousStatuses реализует usecase.HistoryReader. Окно по каждому тесту
+// выбирается оконной функцией: row_number() нумерует результаты теста от
+// новых сборок к старым, и остаются первые limit.
+func (s *Store) PreviousStatuses(ctx context.Context, key domain.RunKey, buildNumber, limit int,
+	tests []string) (map[string][]domain.Status, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT name, status
+		FROM (
+			SELECT t.name, tr.status, b.number,
+			       row_number() OVER (PARTITION BY t.id ORDER BY b.number DESC) AS rn
+			FROM test_results tr
+			JOIN tests t ON t.id = tr.test_id
+			JOIN runs r ON r.id = tr.run_id
+			JOIN builds b ON b.id = r.build_id
+			WHERE t.project = $1 AND t.name = ANY($5)
+			  AND b.project = $1 AND b.branch = $2 AND r.platform = $3 AND r.config = $4
+			  AND b.number < $6
+			  AND tr.status IN ('passed', 'failed')
+		) h
+		WHERE rn <= $7
+		ORDER BY name, number`,
+		key.Project, key.Branch, key.Platform, key.Config, tests, buildNumber, limit)
+	if err != nil {
+		return nil, fmt.Errorf("запрос истории: %w", err)
+	}
+
+	history := make(map[string][]domain.Status)
+	var (
+		name   string
+		status domain.Status
+	)
+	_, err = pgx.ForEachRow(rows, []any{&name, &status}, func() error {
+		history[name] = append(history[name], status)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("чтение истории: %w", err)
+	}
+	return history, nil
+}
+
+// RecentStatuses реализует usecase.FlakyReader. Запрос просматривает все
+// результаты; для объёмов курсовой это доли секунды, при росте данных его
+// стоит ограничить последними сборками (см. docs/decisions.md).
+func (s *Store) RecentStatuses(ctx context.Context, perKey int) ([]usecase.StatusPoint, error) {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT test_id, name, project, branch, platform, config, build_id, number, status
+		FROM (
+			SELECT t.id AS test_id, t.name, t.project, b.branch, r.platform, r.config,
+			       b.id AS build_id, b.number, tr.status,
+			       row_number() OVER (PARTITION BY t.id, b.branch, r.platform, r.config
+			                          ORDER BY b.number DESC) AS rn
+			FROM test_results tr
+			JOIN tests t ON t.id = tr.test_id
+			JOIN runs r ON r.id = tr.run_id
+			JOIN builds b ON b.id = r.build_id
+			WHERE tr.status IN ('passed', 'failed')
+		) h
+		WHERE rn <= $1
+		ORDER BY test_id, branch, platform, config, number`, perKey)
+	if err != nil {
+		return nil, fmt.Errorf("запрос недавней истории: %w", err)
+	}
+	points, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (usecase.StatusPoint, error) {
+		var p usecase.StatusPoint
+		err := row.Scan(&p.TestID, &p.Test, &p.Project, &p.Branch, &p.Platform, &p.Config,
+			&p.BuildID, &p.BuildNumber, &p.Status)
+		return p, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("чтение недавней истории: %w", err)
+	}
+	return points, nil
 }

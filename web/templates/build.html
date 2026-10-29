@@ -39,12 +39,13 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>Тест</th><th>Платформа</th><th class="num">Длительность</th><th>Ошибка</th></tr>
+        <tr><th>Тест</th><th>Что это</th><th>Платформа</th><th class="num">Длительность</th><th>Ошибка</th></tr>
       </thead>
       <tbody>
         {{range .Failed}}
         <tr>
           <td><a href="{{.TestURL}}"><code>{{.Test}}</code></a></td>
+          <td class="nowrap">{{template "class" .Class}}</td>
           <td class="nowrap"><a href="{{.RunURL}}">{{.Platform}}</a> <span class="muted small">{{.Config}}</span></td>
           <td class="num nowrap">{{.Duration}}</td>
           <td>{{if .Error}}<pre class="error-text">{{.Error}}</pre>{{else}}<span class="muted">—</span>{{end}}</td>
@@ -53,8 +54,29 @@
       </tbody>
     </table>
   </div>
+  <p class="muted small">Сначала регрессии — то, что сломалось именно в этой сборке; затем тесты, которые падали и раньше; затем нестабильные — их падения не делают вердикт красным.</p>
   {{else}}
   <p class="empty">Ни один тест не упал.</p>
   {{end}}
 </section>
+
+{{with .Fixed}}
+<section>
+  <h2>Исправлены в этой сборке <span class="count">{{len .}}</span></h2>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Тест</th><th>Платформа</th><th class="num">Длительность</th></tr></thead>
+      <tbody>
+        {{range .}}
+        <tr>
+          <td><a href="{{.TestURL}}"><code>{{.Test}}</code></a> {{template "class" .Class}}</td>
+          <td class="nowrap"><a href="{{.RunURL}}">{{.Platform}}</a> <span class="muted small">{{.Config}}</span></td>
+          <td class="num nowrap">{{.Duration}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}
 {{end}}

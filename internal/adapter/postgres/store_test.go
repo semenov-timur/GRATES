@@ -68,8 +68,7 @@ func report(build int, platform string, results ...domain.TestResult) domain.Rep
 
 func save(t *testing.T, s *Store, rep domain.Report) (domain.SavedRun, error) {
 	t.Helper()
-	sum := domain.Summarize(rep.Results)
-	return s.SaveRun(context.Background(), rep, domain.RunAnalysis{Summary: sum, Verdict: domain.SimpleVerdict(sum)})
+	return s.SaveRun(context.Background(), rep, domain.Analyze(rep, nil, domain.DefaultAnalysisConfig()))
 }
 
 func TestStoreSaveAndList(t *testing.T) {
@@ -220,9 +219,17 @@ func TestStoreReads(t *testing.T) {
 		if err != nil || len(runs) != 2 || runs[0].Platform != "PC" || runs[1].Verdict != domain.VerdictRed {
 			t.Fatalf("ListRuns: %+v %v", runs, err)
 		}
-		failed, err := s.ListFailedResults(ctx, b3.ID)
+		failed, err := s.ListNotableResults(ctx, b3.ID)
 		if err != nil || len(failed) != 1 || failed[0].Platform != "Switch" || failed[0].Error != "пусто" {
-			t.Fatalf("ListFailedResults: %+v %v", failed, err)
+			t.Fatalf("ListNotableResults: %+v %v", failed, err)
+		}
+		// Без истории (save передаёт nil) упавший тест — регрессия.
+		if failed[0].Classification != domain.ClassRegression {
+			t.Errorf("классификация %q", failed[0].Classification)
+		}
+		if !slices.Equal(builds[0].RunVerdicts, []domain.Verdict{domain.VerdictGreen, domain.VerdictRed}) &&
+			!slices.Equal(builds[0].RunVerdicts, []domain.Verdict{domain.VerdictRed, domain.VerdictGreen}) {
+			t.Errorf("вердикты прогонов сборки: %v", builds[0].RunVerdicts)
 		}
 
 		run, build, err := s.GetRun(ctx, failed[0].RunID)
@@ -231,13 +238,14 @@ func TestStoreReads(t *testing.T) {
 		}
 		all, _ := s.ListRunResults(ctx, run.ID, "")
 		onlyFailed, _ := s.ListRunResults(ctx, run.ID, domain.StatusFailed)
-		if len(all) != 2 || all[0].Status != domain.StatusFailed || len(onlyFailed) != 1 {
+		if len(all) != 2 || all[0].Status != domain.StatusFailed || len(onlyFailed) != 1 ||
+			all[1].Classification != domain.ClassStable {
 			t.Errorf("результаты: все %+v, упавшие %+v", all, onlyFailed)
 		}
 	})
 
 	t.Run("история теста", func(t *testing.T) {
-		failed, _ := s.ListFailedResults(ctx, b3.ID)
+		failed, _ := s.ListNotableResults(ctx, b3.ID)
 		testID := failed[0].TestID
 		test, err := s.GetTest(ctx, testID)
 		if err != nil || test.Name != "Save.LoadAfterSave" {
@@ -276,4 +284,80 @@ func errIf(s domain.Status) string {
 		return "пусто"
 	}
 	return ""
+}
+
+func TestStoreHistoryForAnalysis(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	// Test.A по сборкам 1–6 на PC: P F P S F P; на Switch всегда F.
+	pattern := []domain.Status{"passed", "failed", "passed", "skipped", "failed", "passed"}
+	for i, st := range pattern {
+		build := i + 1
+		for _, p := range []string{"PC", "Switch"} {
+			status := st
+			if p == "Switch" {
+				status = domain.StatusFailed
+			}
+			if _, err := save(t, s, report(build, p,
+				domain.TestResult{Test: "Test.A", Status: status},
+				domain.TestResult{Test: "Test.B", Status: domain.StatusPassed},
+			)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	key := domain.RunKey{Project: "SpaceRacer", Branch: "main", Platform: "PC", Config: "Development"}
+
+	t.Run("только сборки с меньшим номером, без skipped, от старых к новым", func(t *testing.T) {
+		h, err := s.PreviousStatuses(ctx, key, 6, 10, []string{"Test.A", "Test.B", "Test.New"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []domain.Status{"passed", "failed", "passed", "failed"} // сборки 1, 2, 3, 5
+		if !slices.Equal(h["Test.A"], want) {
+			t.Errorf("Test.A: %v, want %v", h["Test.A"], want)
+		}
+		if len(h["Test.B"]) != 5 {
+			t.Errorf("Test.B: %v", h["Test.B"])
+		}
+		if _, ok := h["Test.New"]; ok {
+			t.Error("у теста без истории не должно быть записи")
+		}
+	})
+
+	t.Run("окно ограничивает глубину", func(t *testing.T) {
+		h, _ := s.PreviousStatuses(ctx, key, 100, 2, []string{"Test.A"})
+		if want := []domain.Status{"failed", "passed"}; !slices.Equal(h["Test.A"], want) {
+			t.Errorf("окно 2: %v, want %v (сборки 5 и 6)", h["Test.A"], want)
+		}
+	})
+
+	t.Run("другая платформа — другая история", func(t *testing.T) {
+		sw := key
+		sw.Platform = "Switch"
+		h, _ := s.PreviousStatuses(ctx, sw, 4, 10, []string{"Test.A"})
+		if want := []domain.Status{"failed", "failed", "failed"}; !slices.Equal(h["Test.A"], want) {
+			t.Errorf("Switch: %v, want %v", h["Test.A"], want)
+		}
+	})
+
+	t.Run("недавние статусы для поиска flaky", func(t *testing.T) {
+		points, err := s.RecentStatuses(ctx, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, p := range points {
+			if p.Test == "Test.A" && p.Platform == "PC" {
+				got = append(got, fmt.Sprintf("#%d:%s", p.BuildNumber, p.Status))
+			}
+		}
+		if want := []string{"#3:passed", "#5:failed", "#6:passed"}; !slices.Equal(got, want) {
+			t.Errorf("Test.A/PC: %v, want %v", got, want)
+		}
+		if len(points) != 4*3 { // 2 теста × 2 платформы × 3 последних
+			t.Errorf("точек %d, want 12", len(points))
+		}
+	})
 }

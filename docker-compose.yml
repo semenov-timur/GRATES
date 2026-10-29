@@ -25,6 +25,9 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Moscow}
       MAX_REPORT_BYTES: ${MAX_REPORT_BYTES:-10485760}
+      HISTORY_WINDOW: ${HISTORY_WINDOW:-10}
+      FLAKY_MIN_RUNS: ${FLAKY_MIN_RUNS:-5}
+      FLAKY_MIN_FLIPS: ${FLAKY_MIN_FLIPS:-3}
     ports:
       - "${APP_PORT:-8080}:8080"
     depends_on:

@@ -29,10 +29,12 @@ type Store struct {
 
 // Проверка на этапе компиляции, что Store реализует порты.
 var (
-	_ usecase.ReportStore = (*Store)(nil)
-	_ usecase.BuildReader = (*Store)(nil)
-	_ usecase.RunReader   = (*Store)(nil)
-	_ usecase.TestReader  = (*Store)(nil)
+	_ usecase.ReportStore   = (*Store)(nil)
+	_ usecase.BuildReader   = (*Store)(nil)
+	_ usecase.RunReader     = (*Store)(nil)
+	_ usecase.TestReader    = (*Store)(nil)
+	_ usecase.HistoryReader = (*Store)(nil)
+	_ usecase.FlakyReader   = (*Store)(nil)
 )
 
 // NewStore создаёт репозиторий поверх пула соединений.
@@ -68,7 +70,7 @@ func (s *Store) SaveRun(ctx context.Context, rep domain.Report, a domain.RunAnal
 		return domain.SavedRun{}, err
 	}
 
-	if err := insertResults(ctx, tx, runID, rep.Results, testIDs); err != nil {
+	if err := insertResults(ctx, tx, runID, rep.Results, a.Classifications, testIDs); err != nil {
 		return domain.SavedRun{}, err
 	}
 
@@ -174,13 +176,17 @@ func upsertTests(ctx context.Context, tx pgx.Tx, rep domain.Report) (map[string]
 
 // insertResults вставляет результаты через COPY: на тысячах строк это
 // в разы быстрее, чем отдельный INSERT на каждую.
-func insertResults(ctx context.Context, tx pgx.Tx, runID int64, results []domain.TestResult, testIDs map[string]int64) error {
+func insertResults(ctx context.Context, tx pgx.Tx, runID int64, results []domain.TestResult,
+	classes []domain.Classification, testIDs map[string]int64) error {
+	if len(classes) != len(results) {
+		return fmt.Errorf("классификаций %d, а результатов %d", len(classes), len(results))
+	}
 	_, err := tx.CopyFrom(ctx,
 		pgx.Identifier{"test_results"},
-		[]string{"run_id", "test_id", "status", "duration_ms", "error_message"},
+		[]string{"run_id", "test_id", "status", "duration_ms", "error_message", "classification"},
 		pgx.CopyFromSlice(len(results), func(i int) ([]any, error) {
 			r := results[i]
-			return []any{runID, testIDs[r.Test], string(r.Status), r.DurationMs, nullIfEmpty(r.Error)}, nil
+			return []any{runID, testIDs[r.Test], string(r.Status), r.DurationMs, nullIfEmpty(r.Error), string(classes[i])}, nil
 		}),
 	)
 	if err != nil {

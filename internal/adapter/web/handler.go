@@ -37,6 +37,10 @@ type (
 	TestHistoryGetter interface {
 		Execute(ctx context.Context, id int64) (usecase.TestHistory, error)
 	}
+	// FlakyLister — нестабильные тесты.
+	FlakyLister interface {
+		Execute(ctx context.Context) ([]usecase.FlakyTest, error)
+	}
 )
 
 // UseCases — сценарии, которые веб-адаптер получает из точки сборки.
@@ -45,11 +49,13 @@ type UseCases struct {
 	GetBuild       BuildGetter
 	GetRun         RunGetter
 	GetTestHistory TestHistoryGetter
+	ListFlaky      FlakyLister
 }
 
 // Handler обслуживает HTML-страницы и статику.
 type Handler struct {
 	uc     UseCases
+	cfg    domain.AnalysisConfig
 	pages  map[string]*template.Template
 	static http.Handler
 	loc    *time.Location
@@ -58,12 +64,13 @@ type Handler struct {
 
 // pageNames — страницы; каждая разбирается вместе с layout.html
 // в отдельный набор шаблонов, чтобы блоки "content" не конфликтовали.
-var pageNames = []string{"builds", "build", "run", "test", "error"}
+var pageNames = []string{"builds", "build", "run", "test", "flaky", "error"}
 
 // NewHandler разбирает шаблоны из assets (templates/*.html, static/*).
 // Ошибка в шаблоне обнаруживается при старте сервиса, а не на запросе.
-// loc — часовой пояс, в котором показываются даты.
-func NewHandler(assets fs.FS, uc UseCases, loc *time.Location, log *slog.Logger) (*Handler, error) {
+// loc — часовой пояс, в котором показываются даты; cfg — пороги анализа,
+// которые страница нестабильных тестов объясняет пользователю.
+func NewHandler(assets fs.FS, uc UseCases, cfg domain.AnalysisConfig, loc *time.Location, log *slog.Logger) (*Handler, error) {
 	pages := make(map[string]*template.Template, len(pageNames))
 	for _, name := range pageNames {
 		t, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
@@ -80,6 +87,7 @@ func NewHandler(assets fs.FS, uc UseCases, loc *time.Location, log *slog.Logger)
 
 	return &Handler{
 		uc:     uc,
+		cfg:    cfg,
 		pages:  pages,
 		static: http.StripPrefix("/static/", http.FileServerFS(static)),
 		loc:    loc,
@@ -97,6 +105,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /builds/{id}", h.build)
 	mux.HandleFunc("GET /runs/{id}", h.run)
 	mux.HandleFunc("GET /tests/{id}", h.test)
+	mux.HandleFunc("GET /flaky", h.flaky)
 	mux.Handle("GET /static/", h.static)
 	// "/" совпадает с любым путём, для которого нет более точного маршрута, —
 	// так неизвестные адреса получают свою страницу 404, а не текст net/http.
@@ -156,6 +165,15 @@ func (h *Handler) test(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.render(w, http.StatusOK, "test", newTestPage(res))
+}
+
+func (h *Handler) flaky(w http.ResponseWriter, r *http.Request) {
+	res, err := h.uc.ListFlaky.Execute(r.Context())
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	h.render(w, http.StatusOK, "flaky", newFlakyPage(res, h.cfg))
 }
 
 // pathID читает {id} из пути. Нечисловой id — такой страницы просто нет.

@@ -34,12 +34,13 @@
   {{if .Failures}}
   <div class="table-wrap">
     <table class="table">
-      <thead><tr><th class="num">Сборка</th><th>Платформа</th><th>Ошибка</th></tr></thead>
+      <thead><tr><th class="num">Сборка</th><th>Платформа</th><th>Что это</th><th>Ошибка</th></tr></thead>
       <tbody>
         {{range .Failures}}
         <tr>
           <td class="num"><a class="strong" href="{{.BuildURL}}">#{{.BuildNumber}}</a></td>
           <td class="nowrap"><a href="{{.RunURL}}">{{.Platform}}</a> <span class="muted small">{{.Branch}} · {{.Config}}</span></td>
+          <td class="nowrap">{{template "class" .Class}}</td>
           <td>{{if .Error}}<pre class="error-text">{{.Error}}</pre>{{else}}<span class="muted">—</span>{{end}}</td>
         </tr>
         {{end}}

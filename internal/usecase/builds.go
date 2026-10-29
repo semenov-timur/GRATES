@@ -54,9 +54,8 @@ func (uc *ListBuilds) Execute(ctx context.Context, q BuildsQuery) (BuildsPage, e
 		return BuildsPage{}, fmt.Errorf("список сборок: %w", err)
 	}
 	// Вердикт считает домен, а не SQL: правило должно быть в одном месте.
-	// Упрощённый вердикт по общей сводке равен худшему из вердиктов прогонов.
 	for i := range items {
-		items[i].Verdict = domain.SimpleVerdict(items[i].Summary)
+		items[i].Verdict = domain.ComputeBuildVerdict(items[i].RunVerdicts)
 	}
 
 	projects, branches, err := uc.builds.BuildFacets(ctx)

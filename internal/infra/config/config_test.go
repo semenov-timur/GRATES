@@ -41,6 +41,9 @@ func TestLoad(t *testing.T) {
 		{name: "неизвестный часовой пояс", env: map[string]string{"APP_TIMEZONE": "Mars/Olympus"}, wantErr: true},
 		{name: "лимит не число", env: map[string]string{"MAX_REPORT_BYTES": "10MB"}, wantErr: true},
 		{name: "лимит ноль", env: map[string]string{"MAX_REPORT_BYTES": "0"}, wantErr: true},
+		{name: "окно не число", env: map[string]string{"HISTORY_WINDOW": "ten"}, wantErr: true},
+		{name: "отрицательный порог", env: map[string]string{"FLAKY_MIN_FLIPS": "-1"}, wantErr: true},
+		{name: "окно меньше минимума прогонов", env: map[string]string{"HISTORY_WINDOW": "3", "FLAKY_MIN_RUNS": "5"}, wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -62,5 +65,24 @@ func TestLoad(t *testing.T) {
 				t.Errorf("Load() = %+v, want %+v", g, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadAnalysisThresholds(t *testing.T) {
+	cfg, err := Load(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HistoryWindow != 10 || cfg.FlakyMinRuns != 5 || cfg.FlakyMinFlips != 3 {
+		t.Errorf("пороги по умолчанию: %d/%d/%d", cfg.HistoryWindow, cfg.FlakyMinRuns, cfg.FlakyMinFlips)
+	}
+
+	env := map[string]string{"HISTORY_WINDOW": "20", "FLAKY_MIN_RUNS": "8", "FLAKY_MIN_FLIPS": "4"}
+	cfg, err = Load(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HistoryWindow != 20 || cfg.FlakyMinRuns != 8 || cfg.FlakyMinFlips != 4 {
+		t.Errorf("заданные пороги: %d/%d/%d", cfg.HistoryWindow, cfg.FlakyMinRuns, cfg.FlakyMinFlips)
 	}
 }

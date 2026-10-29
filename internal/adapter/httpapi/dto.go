@@ -52,10 +52,11 @@ func (r reportRequest) toDomain() domain.Report {
 
 // reportResponse — ответ 201 на принятый отчёт.
 type reportResponse struct {
-	RunID   int64           `json:"run_id"`
-	BuildID int64           `json:"build_id"`
-	Summary summaryResponse `json:"summary"`
-	Verdict string          `json:"verdict"`
+	RunID    int64            `json:"run_id"`
+	BuildID  int64            `json:"build_id"`
+	Summary  summaryResponse  `json:"summary"`
+	Verdict  string           `json:"verdict"`
+	Analysis analysisResponse `json:"analysis"`
 }
 
 type summaryResponse struct {
@@ -65,18 +66,41 @@ type summaryResponse struct {
 	Skipped int `json:"skipped"`
 }
 
+// analysisResponse — какие тесты что «сделали» в этом прогоне.
+// Пустые списки отдаются как [], а не null: CI проще их обходить.
+type analysisResponse struct {
+	Regressions  []string `json:"regressions"`
+	Flaky        []string `json:"flaky"`
+	StillFailing []string `json:"still_failing"`
+	Fixed        []string `json:"fixed"`
+}
+
 func newReportResponse(res usecase.IngestResult) reportResponse {
+	a := res.Analysis
 	return reportResponse{
 		RunID:   res.RunID,
 		BuildID: res.BuildID,
 		Summary: summaryResponse{
-			Total:   res.Summary.Total,
-			Passed:  res.Summary.Passed,
-			Failed:  res.Summary.Failed,
-			Skipped: res.Summary.Skipped,
+			Total:   a.Summary.Total,
+			Passed:  a.Summary.Passed,
+			Failed:  a.Summary.Failed,
+			Skipped: a.Summary.Skipped,
 		},
-		Verdict: string(res.Verdict),
+		Verdict: string(a.Verdict),
+		Analysis: analysisResponse{
+			Regressions:  nonNil(a.Regressions),
+			Flaky:        nonNil(a.Flaky),
+			StillFailing: nonNil(a.StillFailing),
+			Fixed:        nonNil(a.Fixed),
+		},
 	}
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 // errorResponse — единый формат ошибок API.

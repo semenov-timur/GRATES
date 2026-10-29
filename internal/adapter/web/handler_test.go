@@ -28,6 +28,7 @@ type fakes struct {
 	run       usecase.RunDetails
 	gotStatus domain.Status
 	history   usecase.TestHistory
+	flaky     []usecase.FlakyTest
 	err       error
 }
 
@@ -36,7 +37,10 @@ type (
 	buildFn   func(context.Context, int64) (usecase.BuildDetails, error)
 	runFn     func(context.Context, int64, domain.Status) (usecase.RunDetails, error)
 	historyFn func(context.Context, int64) (usecase.TestHistory, error)
+	flakyFn   func(context.Context) ([]usecase.FlakyTest, error)
 )
+
+func (f flakyFn) Execute(ctx context.Context) ([]usecase.FlakyTest, error) { return f(ctx) }
 
 func (f listFn) Execute(ctx context.Context, q usecase.BuildsQuery) (usecase.BuildsPage, error) {
 	return f(ctx, q)
@@ -63,12 +67,13 @@ func (f *fakes) useCases() UseCases {
 			return f.run, f.err
 		}),
 		GetTestHistory: historyFn(func(context.Context, int64) (usecase.TestHistory, error) { return f.history, f.err }),
+		ListFlaky:      flakyFn(func(context.Context) ([]usecase.FlakyTest, error) { return f.flaky, f.err }),
 	}
 }
 
 func newMux(t *testing.T, f *fakes) *http.ServeMux {
 	t.Helper()
-	h, err := NewHandler(assets.Assets, f.useCases(), time.UTC, slog.New(slog.DiscardHandler))
+	h, err := NewHandler(assets.Assets, f.useCases(), domain.DefaultAnalysisConfig(), time.UTC, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)
 	}
@@ -154,9 +159,14 @@ func TestBuildPage(t *testing.T) {
 			{ID: 102, Platform: "Switch", Config: "Development",
 				Summary: domain.Summary{Total: 40, Passed: 37, Failed: 3}, Verdict: domain.VerdictRed},
 		},
-		Failed: []usecase.FailedResult{{
-			ResultRow: usecase.ResultRow{TestID: 55, Test: "Save.LoadAfterSave", Status: domain.StatusFailed, DurationMs: ms(8300), Error: "инвентарь пуст"},
-			RunID:     102, Platform: "Switch", Config: "Development",
+		Failed: []usecase.BuildResult{{
+			ResultRow: usecase.ResultRow{TestID: 55, Test: "Save.LoadAfterSave", Status: domain.StatusFailed, DurationMs: ms(8300),
+				Error: "инвентарь пуст", Classification: domain.ClassRegression},
+			RunID: 102, Platform: "Switch", Config: "Development",
+		}},
+		Fixed: []usecase.BuildResult{{
+			ResultRow: usecase.ResultRow{TestID: 56, Test: "Shop.BuyItem", Status: domain.StatusPassed, Classification: domain.ClassFixed},
+			RunID:     101, Platform: "PC", Config: "Development",
 		}},
 	}}
 
@@ -168,6 +178,7 @@ func TestBuildPage(t *testing.T) {
 	assertContains(t, body,
 		"Сборка #20", `href="/runs/101"`, `href="/runs/102"`, `href="/tests/55"`,
 		"1 мин 35 с", "8,3 с", "инвентарь пуст", "card-green", "card-red",
+		"tag-regression", "Регрессия", "Исправлены в этой сборке", `href="/tests/56"`, "tag-fixed",
 		`href="/builds">Сборки</a>`) // хлебные крошки ведут назад к списку
 }
 
@@ -179,7 +190,8 @@ func TestRunPage(t *testing.T) {
 		Run:    domain.Run{ID: 102, Platform: "Switch", Config: "Development", ReceivedAt: t0, Summary: domain.Summary{Total: 3, Passed: 1, Failed: 1, Skipped: 1}, Verdict: domain.VerdictRed},
 		Status: domain.StatusFailed,
 		Results: []usecase.ResultRow{
-			{TestID: 55, Test: "Save.LoadAfterSave", Status: domain.StatusFailed, DurationMs: ms(850), Error: "инвентарь пуст"},
+			{TestID: 55, Test: "Save.LoadAfterSave", Status: domain.StatusFailed, DurationMs: ms(850), Error: "инвентарь пуст",
+				Classification: domain.ClassStillFailing},
 		},
 	}}
 
@@ -189,7 +201,7 @@ func TestRunPage(t *testing.T) {
 		t.Fatalf("код = %d, статус фильтра %q", code, f.gotStatus)
 	}
 	assertContains(t, body,
-		"Switch · Development", `href="/builds/7"`, `href="/tests/55"`, "850 мс", "status-failed",
+		"Switch · Development", `href="/builds/7"`, `href="/tests/55"`, "850 мс", "status-failed", "Всё ещё падает",
 		`href="/runs/102?status=failed" class="active"`, `href="/runs/102?status=passed"`)
 }
 
@@ -200,7 +212,7 @@ func TestTestPage(t *testing.T) {
 			Branch: "main", Platform: "Switch", Config: "Development", Passed: 1, Failed: 1,
 			Entries: []usecase.HistoryEntry{
 				{BuildID: 6, BuildNumber: 11, Status: domain.StatusPassed},
-				{BuildID: 7, BuildNumber: 12, Status: domain.StatusFailed, RunID: 102},
+				{BuildID: 7, BuildNumber: 12, Status: domain.StatusFailed, RunID: 102, Classification: domain.ClassRegression},
 			},
 		}},
 		RecentFailures: []usecase.HistoryEntry{{BuildID: 7, BuildNumber: 12, RunID: 102, Platform: "Switch", Error: "инвентарь пуст"}},
@@ -213,7 +225,7 @@ func TestTestPage(t *testing.T) {
 	}
 	assertContains(t, body,
 		"Save.LoadAfterSave", `class="cell cell-passed" href="/builds/6"`, `class="cell cell-failed" href="/builds/7"`,
-		"Сборка #12 · Провален", `href="/runs/102"`, "инвентарь пуст")
+		"Сборка #12 · Провален · Регрессия", `href="/runs/102"`, "инвентарь пуст")
 }
 
 func TestNotFoundAndErrors(t *testing.T) {
@@ -284,5 +296,45 @@ func TestSummaryViewPercentages(t *testing.T) {
 	}
 	if z := newSummaryView(domain.Summary{}); z.PassedPct+z.FailedPct+z.SkippedPct != 0 {
 		t.Errorf("пустая сводка: %+v", z)
+	}
+}
+
+func TestFlakyPage(t *testing.T) {
+	f := &fakes{flaky: []usecase.FlakyTest{{
+		TestID: 9, Test: "Network.MatchmakingConnects", Project: "SpaceRacer", Branch: "main",
+		Platform: "PS5", Config: "Development", Score: 0.6, Flips: 6,
+		Points: []usecase.StatusPoint{
+			{BuildID: 20, BuildNumber: 20, Status: domain.StatusFailed},
+			{BuildID: 21, BuildNumber: 21, Status: domain.StatusPassed},
+		},
+	}}}
+
+	code, body := get(t, newMux(t, f), "/flaky")
+
+	if code != http.StatusOK {
+		t.Fatalf("код = %d", code)
+	}
+	assertContains(t, body,
+		`href="/tests/9"`, "Network.MatchmakingConnects", "PS5", "0,60", "width: 60%", "за 2 прогона, упал 1 раз",
+		`class="cell cell-failed" href="/builds/20"`,
+		`href="/flaky" class="active"`, // активный пункт меню
+		"последних 11 результатов", "не меньше 5 прогонов", "не меньше 3 переключений")
+}
+
+func TestFlakyPageEmpty(t *testing.T) {
+	_, body := get(t, newMux(t, &fakes{}), "/flaky")
+	assertContains(t, body, "Нестабильных тестов нет")
+}
+
+func TestPlural(t *testing.T) {
+	for n, want := range map[int]string{1: "раз", 2: "раза", 4: "раза", 5: "раз", 11: "раз", 12: "раз", 21: "раз", 22: "раза", 111: "раз"} {
+		if got := plural(n, "раз", "раза", "раз"); got != want {
+			t.Errorf("plural(%d) = %s, want %s", n, got, want)
+		}
+	}
+	for n, want := range map[int]string{1: "прогон", 3: "прогона", 11: "прогонов", 21: "прогон"} {
+		if got := plural(n, "прогон", "прогона", "прогонов"); got != want {
+			t.Errorf("plural(%d) = %s, want %s", n, got, want)
+		}
 	}
 }

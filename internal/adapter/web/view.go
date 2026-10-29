@@ -69,6 +69,30 @@ func newStatusView(s domain.Status) statusView {
 	}
 }
 
+// classView — бейдж классификации. Для «обычных» результатов (stable,
+// skipped, нет данных) Label пуст и бейдж не выводится, чтобы
+// внимание доставалось только тому, что изменилось.
+type classView struct {
+	Class string
+	Label string
+	Hint  string
+}
+
+func newClassView(c domain.Classification) classView {
+	switch c {
+	case domain.ClassRegression:
+		return classView{Class: "regression", Label: "Регрессия", Hint: "раньше проходил, в этой сборке упал"}
+	case domain.ClassStillFailing:
+		return classView{Class: "still-failing", Label: "Всё ещё падает", Hint: "падал и в предыдущей сборке"}
+	case domain.ClassFixed:
+		return classView{Class: "fixed", Label: "Исправлен", Hint: "в предыдущей сборке падал, теперь проходит"}
+	case domain.ClassFlaky:
+		return classView{Class: "flaky", Label: "Нестабильный", Hint: "часто меняет статус без видимой причины"}
+	default:
+		return classView{}
+	}
+}
+
 // summaryView — сводка и ширины сегментов полоски (в процентах).
 type summaryView struct {
 	Total, Passed, Failed, Skipped int
@@ -251,6 +275,7 @@ type buildPage struct {
 	Verdict   verdictView
 	Runs      []runCard
 	Failed    []failedRow
+	Fixed     []failedRow
 }
 
 type runCard struct {
@@ -270,6 +295,24 @@ type failedRow struct {
 	Config   string
 	Duration string
 	Error    string
+	Class    classView
+}
+
+func newFailedRows(rs []usecase.BuildResult) []failedRow {
+	rows := make([]failedRow, len(rs))
+	for i, f := range rs {
+		rows[i] = failedRow{
+			TestURL:  testURL(f.TestID),
+			Test:     f.Test,
+			RunURL:   runURL(f.RunID),
+			Platform: f.Platform,
+			Config:   f.Config,
+			Duration: formatMs(f.DurationMs),
+			Error:    f.Error,
+			Class:    newClassView(f.Classification),
+		}
+	}
+	return rows
 }
 
 func newBuildPage(d usecase.BuildDetails, loc *time.Location) buildPage {
@@ -282,18 +325,6 @@ func newBuildPage(d usecase.BuildDetails, loc *time.Location) buildPage {
 			Duration: formatSpan(r.StartedAt, r.FinishedAt),
 			Summary:  newSummaryView(r.Summary),
 			Verdict:  newVerdictView(r.Verdict),
-		}
-	}
-	failed := make([]failedRow, len(d.Failed))
-	for i, f := range d.Failed {
-		failed[i] = failedRow{
-			TestURL:  testURL(f.TestID),
-			Test:     f.Test,
-			RunURL:   runURL(f.RunID),
-			Platform: f.Platform,
-			Config:   f.Config,
-			Duration: formatMs(f.DurationMs),
-			Error:    f.Error,
 		}
 	}
 
@@ -311,7 +342,8 @@ func newBuildPage(d usecase.BuildDetails, loc *time.Location) buildPage {
 		Summary:   newSummaryView(d.Summary),
 		Verdict:   newVerdictView(d.Verdict),
 		Runs:      runs,
-		Failed:    failed,
+		Failed:    newFailedRows(d.Failed),
+		Fixed:     newFailedRows(d.Fixed),
 	}
 }
 
@@ -348,6 +380,7 @@ type resultRow struct {
 	TestURL  string
 	Test     string
 	Status   statusView
+	Class    classView
 	Duration string
 	Error    string
 }
@@ -368,6 +401,7 @@ func newRunPage(d usecase.RunDetails, loc *time.Location) runPage {
 			TestURL:  testURL(res.TestID),
 			Test:     res.Test,
 			Status:   newStatusView(res.Status),
+			Class:    newClassView(res.Classification),
 			Duration: formatMs(res.DurationMs),
 			Error:    res.Error,
 		}
@@ -436,6 +470,7 @@ type failureRow struct {
 	Config      string
 	Branch      string
 	Error       string
+	Class       classView
 }
 
 func newTestPage(h usecase.TestHistory) testPage {
@@ -444,11 +479,11 @@ func newTestPage(h usecase.TestHistory) testPage {
 		cells := make([]historyCell, len(s.Entries))
 		for j, e := range s.Entries {
 			st := newStatusView(e.Status)
-			cells[j] = historyCell{
-				URL:    buildURL(e.BuildID),
-				Status: st,
-				Title:  fmt.Sprintf("Сборка #%d · %s", e.BuildNumber, st.Label),
+			title := fmt.Sprintf("Сборка #%d · %s", e.BuildNumber, st.Label)
+			if c := newClassView(e.Classification); c.Label != "" {
+				title += " · " + c.Label
 			}
+			cells[j] = historyCell{URL: buildURL(e.BuildID), Status: st, Title: title}
 		}
 		sv := seriesView{Branch: s.Branch, Platform: s.Platform, Config: s.Config, Cells: cells, Passed: s.Passed, Failed: s.Failed}
 		if n := len(s.Entries); n > 0 {
@@ -467,6 +502,7 @@ func newTestPage(h usecase.TestHistory) testPage {
 			Config:      f.Config,
 			Branch:      f.Branch,
 			Error:       f.Error,
+			Class:       newClassView(f.Classification),
 		}
 	}
 
@@ -481,6 +517,84 @@ func newTestPage(h usecase.TestHistory) testPage {
 		Series:   series,
 		Failures: failures,
 		Depth:    usecase.HistoryPerKey,
+	}
+}
+
+// ---- Нестабильные тесты ----
+
+type flakyPage struct {
+	layout
+	Tests    []flakyRow
+	Window   int
+	MinRuns  int
+	MinFlips int
+}
+
+type flakyRow struct {
+	TestURL  string
+	Test     string
+	Project  string
+	Branch   string
+	Platform string
+	Config   string
+	// Score — flaky-score с двумя знаками («0,60»), ScorePct — для полоски.
+	Score    string
+	ScorePct int
+	Flips    int
+	// RunsNote — «за 11 прогонов, упал 5 раз».
+	RunsNote string
+	Cells    []historyCell
+}
+
+// plural выбирает форму слова для числа: plural(5, "раз", "раза", "раз").
+func plural(n int, one, few, many string) string {
+	switch n10, n100 := n%10, n%100; {
+	case n10 == 1 && n100 != 11:
+		return one
+	case n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14):
+		return few
+	default:
+		return many
+	}
+}
+
+func newFlakyPage(tests []usecase.FlakyTest, cfg domain.AnalysisConfig) flakyPage {
+	rows := make([]flakyRow, len(tests))
+	for i, ft := range tests {
+		cells := make([]historyCell, len(ft.Points))
+		failed := 0
+		for j, p := range ft.Points {
+			st := newStatusView(p.Status)
+			if p.Status == domain.StatusFailed {
+				failed++
+			}
+			cells[j] = historyCell{
+				URL:    buildURL(p.BuildID),
+				Status: st,
+				Title:  fmt.Sprintf("Сборка #%d · %s", p.BuildNumber, st.Label),
+			}
+		}
+		rows[i] = flakyRow{
+			TestURL:  testURL(ft.TestID),
+			Test:     ft.Test,
+			Project:  ft.Project,
+			Branch:   ft.Branch,
+			Platform: ft.Platform,
+			Config:   ft.Config,
+			Score:    strings.Replace(fmt.Sprintf("%.2f", ft.Score), ".", ",", 1),
+			ScorePct: int(ft.Score*100 + 0.5),
+			Flips:    ft.Flips,
+			RunsNote: fmt.Sprintf("за %d %s, упал %d %s", len(ft.Points), plural(len(ft.Points), "прогон", "прогона", "прогонов"),
+				failed, plural(failed, "раз", "раза", "раз")),
+			Cells: cells,
+		}
+	}
+	return flakyPage{
+		layout:   layout{Title: "Нестабильные тесты", Nav: "flaky"},
+		Tests:    rows,
+		Window:   cfg.HistoryWindow + 1,
+		MinRuns:  cfg.FlakyMinRuns,
+		MinFlips: cfg.FlakyMinFlips,
 	}
 }
 

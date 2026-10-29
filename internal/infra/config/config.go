@@ -18,6 +18,10 @@ type Config struct {
 	Location *time.Location
 	// MaxReportBytes — предельный размер тела запроса.
 	MaxReportBytes int64
+	// Пороги анализа истории (см. domain.AnalysisConfig).
+	HistoryWindow int
+	FlakyMinRuns  int
+	FlakyMinFlips int
 }
 
 const (
@@ -26,6 +30,9 @@ const (
 	defaultLogLevel       = "info"
 	defaultTimezone       = "Europe/Moscow"
 	defaultMaxReportBytes = 10 << 20 // 10 МБ
+	defaultHistoryWindow  = 10
+	defaultFlakyMinRuns   = 5
+	defaultFlakyMinFlips  = 3
 )
 
 // Load собирает Config из переменных окружения, подставляя значения
@@ -50,6 +57,27 @@ func Load(getenv func(string) string) (Config, error) {
 
 	if cfg.MaxReportBytes, err = parsePositive("MAX_REPORT_BYTES", getenv("MAX_REPORT_BYTES"), defaultMaxReportBytes); err != nil {
 		return Config{}, err
+	}
+
+	for _, p := range []struct {
+		name string
+		dst  *int
+		def  int64
+	}{
+		{"HISTORY_WINDOW", &cfg.HistoryWindow, defaultHistoryWindow},
+		{"FLAKY_MIN_RUNS", &cfg.FlakyMinRuns, defaultFlakyMinRuns},
+		{"FLAKY_MIN_FLIPS", &cfg.FlakyMinFlips, defaultFlakyMinFlips},
+	} {
+		n, err := parsePositive(p.name, getenv(p.name), p.def)
+		if err != nil {
+			return Config{}, err
+		}
+		*p.dst = int(n)
+	}
+	// Окно меньше минимума прогонов сделало бы признак flaky недостижимым.
+	if cfg.HistoryWindow+1 < cfg.FlakyMinRuns {
+		return Config{}, fmt.Errorf("HISTORY_WINDOW (%d) должно быть не меньше FLAKY_MIN_RUNS − 1 (%d)",
+			cfg.HistoryWindow, cfg.FlakyMinRuns-1)
 	}
 
 	return cfg, nil

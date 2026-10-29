@@ -29,13 +29,14 @@
   <div class="table-wrap">
     <table class="table">
       <thead>
-        <tr><th>Тест</th><th>Статус</th><th class="num">Длительность</th><th>Ошибка</th></tr>
+        <tr><th>Тест</th><th>Статус</th><th>Что это</th><th class="num">Длительность</th><th>Ошибка</th></tr>
       </thead>
       <tbody>
         {{range .Results}}
         <tr>
           <td><a href="{{.TestURL}}"><code>{{.Test}}</code></a></td>
           <td class="nowrap">{{template "status" .Status}}</td>
+          <td class="nowrap">{{template "class" .Class}}</td>
           <td class="num nowrap">{{.Duration}}</td>
           <td>{{if .Error}}<pre class="error-text">{{.Error}}</pre>{{end}}</td>
         </tr>

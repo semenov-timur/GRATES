@@ -62,19 +62,17 @@ const (
 	VerdictRed    Verdict = "red"
 )
 
-// SimpleVerdict — упрощённый вердикт: любое падение делает его красным.
-// Действует до появления анализа истории (регрессии, flaky-тесты).
-func SimpleVerdict(s Summary) Verdict {
-	if s.Failed == 0 {
-		return VerdictGreen
-	}
-	return VerdictRed
-}
-
 // RunAnalysis — то, что сервис вычислил по отчёту и сохраняет вместе с ним.
 type RunAnalysis struct {
 	Summary Summary
 	Verdict Verdict
+	// Classifications[i] относится к i-му результату отчёта.
+	Classifications []Classification
+	// Имена тестов по классификациям — для ответа CI.
+	Regressions  []string
+	StillFailing []string
+	Fixed        []string
+	Flaky        []string
 }
 
 // SavedRun — идентификаторы, под которыми сохранены прогон и его сборка.

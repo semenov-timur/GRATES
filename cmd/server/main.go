@@ -16,6 +16,7 @@ import (
 	"grates/internal/adapter/httpapi"
 	"grates/internal/adapter/postgres"
 	webui "grates/internal/adapter/web"
+	"grates/internal/domain"
 	"grates/internal/infra/config"
 	"grates/internal/infra/db"
 	"grates/internal/infra/server"
@@ -56,17 +57,23 @@ func run() error {
 	}
 
 	// Слои связываются снаружи внутрь: репозиторий → сценарии → адаптеры.
+	analysis := domain.AnalysisConfig{
+		HistoryWindow: cfg.HistoryWindow,
+		FlakyMinRuns:  cfg.FlakyMinRuns,
+		FlakyMinFlips: cfg.FlakyMinFlips,
+	}
 	store := postgres.NewStore(pool)
-	ingest := usecase.NewIngestReport(store)
+	ingest := usecase.NewIngestReport(store, store, analysis)
 	pageUseCases := webui.UseCases{
 		ListBuilds:     usecase.NewListBuilds(store),
 		GetBuild:       usecase.NewGetBuild(store),
 		GetRun:         usecase.NewGetRun(store),
 		GetTestHistory: usecase.NewGetTestHistory(store),
+		ListFlaky:      usecase.NewListFlaky(store, analysis),
 	}
 
 	api := httpapi.NewHandler(ingest, log)
-	pages, err := webui.NewHandler(web.Assets, pageUseCases, cfg.Location, log)
+	pages, err := webui.NewHandler(web.Assets, pageUseCases, analysis, cfg.Location, log)
 	if err != nil {
 		return err
 	}

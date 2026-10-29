@@ -59,8 +59,23 @@ curl -X POST -H 'Content-Type: application/json' \
 Ответ `201 Created`:
 
 ```json
-{"run_id":1,"build_id":1,"summary":{"total":4,"passed":2,"failed":1,"skipped":1},"verdict":"red"}
+{"run_id":1,"build_id":1,"summary":{"total":4,"passed":2,"failed":1,"skipped":1},"verdict":"red",
+ "analysis":{"regressions":["Level1.PlayerCanFinish"],"flaky":[],"still_failing":[],"fixed":[]}}
 ```
+
+### Анализ и вердикт
+
+Каждый результат классифицируется по истории того же теста на той же ветке, платформе и конфигурации (последние `HISTORY_WINDOW` сборок):
+
+| Классификация | Когда |
+|---|---|
+| `flaky` | Не меньше `FLAKY_MIN_RUNS` прогонов и `FLAKY_MIN_FLIPS` переключений passed↔failed |
+| `regression` | Упал, а раньше проходил (или это первый запуск) |
+| `still_failing` | Упал и в предыдущий раз |
+| `fixed` | Прошёл после падения |
+| `stable` / `skipped` | Всё остальное / пропущен |
+
+Вердикт прогона: `green` — падений нет; `yellow` — падают только `flaky`; `red` — есть настоящее падение. Вердикт сборки — худший из её прогонов.
 
 Ошибки приходят в едином формате:
 
@@ -107,6 +122,7 @@ make emulate ARGS="-builds 5 -start 31 -platforms PC,PS5 -seed 7"
 | `/builds/{id}` | Сборка: карточки прогонов по платформам, упавшие тесты с текстом ошибки |
 | `/runs/{id}` | Прогон: все результаты, фильтр по статусу (`?status=failed`) |
 | `/tests/{id}` | История теста: последние 30 результатов на каждой платформе, последние падения |
+| `/flaky` | Нестабильные тесты: flaky-score, число переключений, последние результаты |
 | `/` | Перенаправляет на `/builds` |
 
 ## Команды
@@ -134,6 +150,9 @@ make emulate ARGS="-builds 5 -start 31 -platforms PC,PS5 -seed 7"
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `APP_TIMEZONE` | `Europe/Moscow` | Часовой пояс для дат на страницах |
 | `MAX_REPORT_BYTES` | `10485760` | Лимит тела запроса (10 МБ) |
+| `HISTORY_WINDOW` | `10` | Сколько предыдущих сборок учитывать при анализе |
+| `FLAKY_MIN_RUNS` | `5` | Минимум прогонов, чтобы признать тест нестабильным |
+| `FLAKY_MIN_FLIPS` | `3` | Минимум переключений passed↔failed для нестабильности |
 | `DB_PORT` | `5432` | Порт PostgreSQL на хосте (только для docker compose) |
 | `APP_PORT` | `8080` | Порт сервиса на хосте (только для docker compose) |
 
