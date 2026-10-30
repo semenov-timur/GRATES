@@ -1,6 +1,6 @@
-// Package httpapi — JSON API, через которое CI присылает отчёты.
-// Здесь разбирается запрос, вызывается сценарий и доменные ошибки
-// переводятся в HTTP-коды.
+// Package httpapi — API, через которое CI присылает отчёты в формате JSON
+// или JUnit XML. Здесь разбирается запрос, вызывается сценарий и доменные
+// ошибки переводятся в HTTP-коды.
 package httpapi
 
 import (
@@ -41,40 +41,59 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/reports", h.postReport)
 }
 
+// postReport выбирает разбор по Content-Type. Дальше путь один: любой формат
+// превращается в domain.Report и попадает в тот же сценарий.
 func (h *Handler) postReport(w http.ResponseWriter, r *http.Request) {
-	if !isJSON(r.Header.Get("Content-Type")) {
+	var (
+		rep domain.Report
+		err error
+	)
+	switch mediaType(r.Header.Get("Content-Type")) {
+	case "application/json":
+		rep, err = decodeJSONReport(r.Body)
+	case "application/xml", "text/xml":
+		rep, err = decodeJUnitReport(r.Body, r.URL.Query())
+	default:
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type",
-			"Ожидается Content-Type: application/json", nil)
+			"Ожидается Content-Type: application/json или application/xml", nil)
+		return
+	}
+	if err != nil {
+		h.writeFailure(w, err)
 		return
 	}
 
-	req, err := decodeReport(r.Body)
+	res, err := h.ingest.Execute(r.Context(), rep)
 	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large",
-				fmt.Sprintf("Тело запроса больше %d байт", tooLarge.Limit), nil)
-			return
-		}
-		writeError(w, http.StatusBadRequest, "invalid_json", describeJSONError(err), nil)
-		return
-	}
-
-	res, err := h.ingest.Execute(r.Context(), req.toDomain())
-	if err != nil {
-		h.writeIngestError(w, err)
+		h.writeFailure(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, newReportResponse(res))
 }
 
-// writeIngestError — единственное место, где доменные ошибки становятся HTTP-кодами.
-func (h *Handler) writeIngestError(w http.ResponseWriter, err error) {
+// badBodyError — тело запроса не удалось разобрать: code и message уходят клиенту.
+type badBodyError struct {
+	code    string
+	message string
+}
+
+func (e *badBodyError) Error() string { return e.message }
+
+// writeFailure — единственное место, где ошибки разбора и доменные ошибки
+// становятся HTTP-кодами.
+func (h *Handler) writeFailure(w http.ResponseWriter, err error) {
 	var (
-		invalid *domain.ValidationError
-		exists  *domain.RunExistsError
+		tooLarge *http.MaxBytesError
+		badBody  *badBodyError
+		invalid  *domain.ValidationError
+		exists   *domain.RunExistsError
 	)
 	switch {
+	case errors.As(err, &tooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large",
+			fmt.Sprintf("Тело запроса больше %d байт", tooLarge.Limit), nil)
+	case errors.As(err, &badBody):
+		writeError(w, http.StatusBadRequest, badBody.code, badBody.message, nil)
 	case errors.As(err, &invalid):
 		details := make([]errorDetail, len(invalid.Fields))
 		for i, f := range invalid.Fields {
@@ -93,15 +112,33 @@ func (h *Handler) writeIngestError(w http.ResponseWriter, err error) {
 	}
 }
 
-func isJSON(contentType string) bool {
-	mediaType, _, err := mime.ParseMediaType(contentType)
-	return err == nil && mediaType == "application/json"
+// mediaType возвращает тип без параметров (charset и т. п.) в нижнем регистре
+// или пустую строку, если заголовок некорректен.
+func mediaType(contentType string) string {
+	t, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return ""
+	}
+	return t
 }
 
-// decodeReport строго разбирает тело: неизвестные поля и данные после
+// decodeJSONReport разбирает JSON-отчёт и переводит ошибки разбора в ответ клиенту.
+func decodeJSONReport(body io.Reader) (domain.Report, error) {
+	req, err := readJSONRequest(body)
+	if err == nil {
+		return req.toDomain(), nil
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return domain.Report{}, err
+	}
+	return domain.Report{}, &badBodyError{code: "invalid_json", message: describeJSONError(err)}
+}
+
+// readJSONRequest строго разбирает тело: неизвестные поля и данные после
 // JSON-объекта — ошибка. Опечатка в имени поля у CI («duration» вместо
 // «duration_ms») иначе молча потеряла бы данные.
-func decodeReport(body io.Reader) (reportRequest, error) {
+func readJSONRequest(body io.Reader) (reportRequest, error) {
 	dec := json.NewDecoder(body)
 	dec.DisallowUnknownFields()
 

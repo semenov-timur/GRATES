@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="SpaceRacer" tests="4" failures="1" errors="0" skipped="1" time="73.5">
+  <testsuite name="Boot" tests="1" time="4.2">
+    <testcase classname="Boot" name="MainMenuOpens" time="4.2"/>
+  </testsuite>
+  <testsuite name="Gameplay" tests="3" failures="1" skipped="1" time="69.3">
+    <testcase classname="Level1" name="PlayerCanFinish" time="61.0">
+      <failure message="Timeout: игрок не дошёл до финиша за 60 секунд" type="TimeoutError"/>
+    </testcase>
+    <testcase classname="Save" name="LoadAfterSave" time="8.3"/>
+    <testcase classname="Shop" name="BuyItem">
+      <skipped message="Сервис магазина отключён"/>
+    </testcase>
+  </testsuite>
+</testsuites>

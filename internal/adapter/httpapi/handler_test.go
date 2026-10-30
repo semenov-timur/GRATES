@@ -30,6 +30,11 @@ func (f *fakeIngester) Execute(_ context.Context, rep domain.Report) (usecase.In
 // делает middleware в боевом роутере.
 func request(t *testing.T, ing ReportIngester, contentType, body string, limit int64) *httptest.ResponseRecorder {
 	t.Helper()
+	return requestTo(t, ing, contentType, "/api/v1/reports", body, limit)
+}
+
+func requestTo(t *testing.T, ing ReportIngester, contentType, target, body string, limit int64) *httptest.ResponseRecorder {
+	t.Helper()
 	mux := http.NewServeMux()
 	NewHandler(ing, slog.New(slog.DiscardHandler)).Register(mux)
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +43,7 @@ func request(t *testing.T, ing ReportIngester, contentType, body string, limit i
 	})
 
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/reports", strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -108,7 +113,8 @@ func TestPostReportContentType(t *testing.T) {
 		{"Application/JSON", http.StatusCreated},
 		{"", http.StatusUnsupportedMediaType},
 		{"text/plain", http.StatusUnsupportedMediaType},
-		{"application/xml", http.StatusUnsupportedMediaType},
+		{"text/csv", http.StatusUnsupportedMediaType},
+		{"не тип; вообще", http.StatusUnsupportedMediaType},
 	}
 	for _, tt := range tests {
 		t.Run(tt.contentType, func(t *testing.T) {

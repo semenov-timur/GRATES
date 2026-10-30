@@ -63,6 +63,27 @@ curl -X POST -H 'Content-Type: application/json' \
  "analysis":{"regressions":["Level1.PlayerCanFinish"],"flaky":[],"still_failing":[],"fixed":[]}}
 ```
 
+### Отчёт в формате JUnit XML
+
+JUnit XML выдают почти все инструменты запуска тестов. Сведений о сборке в этом формате нет, поэтому они передаются параметрами запроса с теми же именами, что и поля JSON:
+
+```sh
+curl -X POST -H 'Content-Type: application/xml' \
+     --data-binary @docs/examples/junit.xml \
+     'localhost:8080/api/v1/reports?project=SpaceRacer&branch=main&build_number=1235&platform=PS5&config=Development'
+```
+
+Необязательно: `started_at`, `finished_at` (RFC 3339). Ответ и анализ — такие же, как у JSON-отчёта; история у обоих форматов общая.
+
+| JUnit XML | Отчёт |
+|---|---|
+| `classname` + `name` | Имя теста: `Boot` + `MainMenuOpens` → `Boot.MainMenuOpens` |
+| `time` (секунды) | `duration_ms` |
+| `<failure>`, `<error>` | `failed`; `message` и текст элемента — текст ошибки |
+| `<skipped>` | `skipped` |
+
+Лишние элементы и атрибуты игнорируются, кодировка — только UTF-8. Время начала берётся только из параметров: атрибут `timestamp` часовой пояс обычно не содержит.
+
 ### Анализ и вердикт
 
 Каждый результат классифицируется по истории того же теста на той же ветке, платформе и конфигурации (последние `HISTORY_WINDOW` сборок):
@@ -87,10 +108,11 @@ curl -X POST -H 'Content-Type: application/json' \
 | Код | `error.code` | Когда |
 |---|---|---|
 | 400 | `invalid_json` | Некорректный JSON, неизвестное поле, неверный тип |
+| 400 | `invalid_xml` | Некорректный XML, чужой корневой элемент, неверный `time`, кодировка не UTF-8 |
 | 400 | `validation_failed` | Нарушены правила проверки (все нарушения — в `details`) |
 | 409 | `run_already_exists` | Прогон (сборка + платформа + конфигурация) уже принят; `run_id` существующего — в ответе |
 | 413 | `payload_too_large` | Тело больше `MAX_REPORT_BYTES` |
-| 415 | `unsupported_media_type` | `Content-Type` не `application/json` |
+| 415 | `unsupported_media_type` | `Content-Type` не `application/json`, `application/xml` или `text/xml` |
 | 500 | `internal` | Внутренняя ошибка (подробности — в журнале сервиса) |
 
 ## Имитатор CI
@@ -164,7 +186,7 @@ cmd/server/              точка входа, сборка зависимос�
 cmd/ci-emulator/         имитатор CI (CLI)
 internal/domain/         сущности и бизнес-правила
 internal/usecase/        сценарии и порты (интерфейсы хранилища)
-internal/adapter/httpapi JSON API для CI
+internal/adapter/httpapi API для CI (JSON и JUnit XML)
 internal/adapter/web     HTML-страницы
 internal/adapter/postgres  репозитории на SQL
 internal/emulator/       генератор отчётов для имитатора

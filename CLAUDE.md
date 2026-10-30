@@ -6,8 +6,8 @@
 
 ## Текущий статус
 
-- **Текущий этап:** 6 — Бонус (этап 5 закрыт 2026-10-29; бонус не выбран)
-- **Выбранный бонус этапа 6:** не выбран
+- **Текущий этап:** 6 — Бонус (6B закрыт 2026-10-30; решение по 6A ещё не принято)
+- **Выбранный бонус этапа 6:** 6B (JUnit XML). Делать ли ещё и 6A (метрики), пользователь решит позже
 - **Согласовано с руководителем:** язык Go — согласован, тема — согласована
 
 Агент обновляет этот блок и чек-листы в разделе 11 по мере работы.
@@ -269,6 +269,8 @@ CREATE INDEX test_results_test_id_idx ON test_results (test_id);
 
 Этот же пример хранится в `docs/examples/report.json`.
 
+**JUnit XML (этап 6B).** Тот же эндпоинт с `Content-Type: application/xml` или `text/xml`; пример — `docs/examples/junit.xml`. Сведений о сборке в формате нет, поэтому `project`, `branch`, `build_number`, `platform`, `config` (и необязательные `started_at`, `finished_at`) передаются параметрами запроса с теми же именами; неизвестный параметр — ошибка. `classname` + `name` → имя теста, `time` (секунды) → `duration_ms`, `failure`/`error` → `failed`, `skipped` → `skipped`. Лишние элементы и атрибуты игнорируются. Кодировка — только UTF-8.
+
 ### 7.3. Правила валидации (бизнес-инварианты — в `domain`, разбор JSON — в `httpapi`)
 
 - `project`, `branch`, `platform`, `config` — обязательны, 1–100 символов, `^[A-Za-z0-9_.\-/]+$`.
@@ -308,11 +310,11 @@ CREATE INDEX test_results_test_id_idx ON test_results (test_id);
 
 | Код | Когда | `error.code` |
 |---|---|---|
-| 400 | Битый JSON или ошибки валидации | `invalid_json` / `validation_failed` |
+| 400 | Битый JSON или XML, ошибки валидации | `invalid_json` / `invalid_xml` / `validation_failed` |
 | 401 | Неверный `X-API-Key` (только этап 6C) | `unauthorized` |
 | 409 | Прогон `(build, platform, config)` уже есть; в ответе `run_id` существующего | `run_already_exists` |
 | 413 | Тело больше лимита | `payload_too_large` |
-| 415 | Не `application/json` | `unsupported_media_type` |
+| 415 | Не `application/json` и не `application/xml` / `text/xml` | `unsupported_media_type` |
 | 500 | Внутренняя ошибка (детали только в лог) | `internal` |
 
 Доменные ошибки (`domain.ErrValidation`, `domain.ErrRunExists`) переводятся в HTTP-коды **только** в `httpapi`.
@@ -465,7 +467,7 @@ CREATE INDEX test_results_test_id_idx ON test_results (test_id);
 
 ### Этап 6 — Бонус (выбрать **одно**, согласовав с пользователем)
 - [ ] **6A. Метрики производительности:** необязательное поле `metrics` в отчёте (`[{ "test": "...", "name": "fps_avg", "value": 58.4, "unit": "fps" }]`), миграция `0003`, графики по сборкам (Chart.js локально), детектор деградации: значение хуже медианы последних N сборок больше чем на X% (с учётом направления: для FPS хуже — меньше, для памяти и времени загрузки — больше)
-- [ ] **6B. Приём JUnit XML:** `Content-Type: application/xml`, отдельный парсер в `httpapi` → тот же `domain.Report` → тот же `IngestReport` (хорошая демонстрация того, зачем нужна чистая архитектура)
+- [x] **6B. Приём JUnit XML:** `Content-Type: application/xml`, отдельный парсер в `httpapi` → тот же `domain.Report` → тот же `IngestReport` (хорошая демонстрация того, зачем нужна чистая архитектура)
 - [ ] **6C. API-ключ для CI:** заголовок `X-API-Key`, middleware, 401; при пустом `API_KEY` проверка отключена
 
 ### Этап 7 — Полировка и материалы для отчёта
