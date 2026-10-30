@@ -1,0 +1,65 @@
+@startuml class-infra
+!include _style.iuml
+left to right direction
+package "cmd/server" {
+  class "main.go" as Main <<точка сборки>> {
+    run() : error
+  }
+}
+package "internal/infra/config" {
+  class Config {
+    HTTPAddr, DatabaseURL : string
+    LogLevel : slog.Level
+    Location : *time.Location
+    MaxReportBytes : int64
+    HistoryWindow, FlakyMinRuns, FlakyMinFlips : int
+  }
+  class "Load(getenv)" as Load <<функция>>
+}
+package "internal/infra/db" {
+  class "Connect(ctx, url)\nMigrate(ctx, pool, fsys, log)" as DB <<функции>>
+}
+package "internal/infra/server" {
+  class Server {
+    Run(ctx) : error
+  }
+  interface Routes {
+    Register(mux)
+  }
+  interface Pinger {
+    Ping(ctx) : error
+  }
+  class "NewRouter(db, log, routes...)\nChain(h, middlewares...)" as Router <<функции>>
+  class "LogRequests, Recover,\nLimitBody" as MW <<middleware>>
+}
+package "Встроенные ресурсы" {
+  class "migrations.FS" as MFS <<embed>>
+  class "web.Assets" as WFS <<embed>>
+}
+package "Внешние библиотеки" {
+  class "pgxpool.Pool" as Pool
+  class "goose.Provider" as Goose
+  class "http.Server, http.ServeMux" as Http
+}
+package "internal/adapter" as Adapters {
+  class "httpapi.Handler, web.Handler" as Handlers
+  class "postgres.Store" as Store
+}
+Main ..> Load
+Load ..> Config
+Main ..> DB
+Main ..> Router
+Main ..> Server
+Main ..> MFS
+Main ..> WFS
+Main ..> Handlers : создаёт
+Main ..> Store : создаёт
+DB ..> Pool
+DB ..> Goose
+Router ..> MW
+Router ..> Routes
+Router ..> Pinger
+Server ..> Http
+Handlers ..|> Routes
+Pool ..|> Pinger
+@enduml

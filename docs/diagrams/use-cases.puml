@@ -1,0 +1,43 @@
+@startuml use-cases
+!include _style.iuml
+left to right direction
+actor "Сервер CI" as CI
+actor "Пользователь\n(QA, программист,\nведущий разработчик)" as User
+
+rectangle "Сервис GRATES" {
+  rectangle "Приём отчётов" {
+    usecase "Отправить отчёт о прогоне\nи получить вердикт" as Send
+    usecase "В формате JSON" as SendJSON
+    usecase "В формате JUnit XML" as SendXML
+    usecase "Проверить отчёт" as Validate
+    usecase "Классифицировать результаты\nпо истории теста" as Classify
+    usecase "Вычислить вердикт прогона" as Verdict
+    usecase "Сохранить отчёт\nодной транзакцией" as Save
+  }
+  rectangle "Просмотр результатов" {
+    usecase "Просмотреть список сборок" as List
+    usecase "Отфильтровать\nпо проекту и ветке" as Filter
+    usecase "Просмотреть сборку" as Build
+    usecase "Просмотреть прогон" as Run
+    usecase "Просмотреть историю теста" as History
+    usecase "Просмотреть\nнестабильные тесты" as Flaky
+    usecase "Сравнить платформы\n(матрица «тест × платформа»)" as Matrix
+  }
+}
+
+CI --> Send
+Send <|-- SendJSON
+Send <|-- SendXML
+Send ..> Validate : <<include>>
+Send ..> Classify : <<include>>
+Send ..> Verdict : <<include>>
+Send ..> Save : <<include>>
+
+User --> List
+User --> Build
+User --> Run
+User --> History
+User --> Flaky
+User --> Matrix
+List <.. Filter : <<extend>>
+@enduml

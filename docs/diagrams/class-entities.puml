@@ -1,0 +1,103 @@
+@startuml class-entities
+!include _style.iuml
+package "internal/domain" {
+  class Report {
+    Project, Branch : string
+    BuildNumber : int
+    Platform, Config : string
+    StartedAt, FinishedAt : *time.Time
+    Results : []TestResult
+    --
+    Validate() : error
+    Normalized() : Report
+    Key() : RunKey
+  }
+  class TestResult {
+    Test : string
+    Status : Status
+    DurationMs : *int
+    Error : string
+  }
+  class Build {
+    ID : int64
+    Project, Branch : string
+    Number : int
+    CreatedAt : time.Time
+  }
+  class Run {
+    ID, BuildID : int64
+    Platform, Config : string
+    StartedAt, FinishedAt : *time.Time
+    ReceivedAt : time.Time
+  }
+  class Test {
+    ID : int64
+    Project, Name : string
+  }
+  class Summary {
+    Total, Passed, Failed, Skipped : int
+  }
+  class RunAnalysis {
+    Classifications : []Classification
+    Regressions, StillFailing : []string
+    Fixed, Flaky : []string
+  }
+  class AnalysisConfig {
+    HistoryWindow : int
+    FlakyMinRuns : int
+    FlakyMinFlips : int
+  }
+  class RunKey {
+    Project, Branch : string
+    Platform, Config : string
+  }
+  enum Status {
+    passed
+    failed
+    skipped
+  }
+  enum Verdict {
+    green
+    yellow
+    red
+  }
+  enum Classification {
+    stable
+    regression
+    still_failing
+    fixed
+    flaky
+    skipped
+  }
+  class "Бизнес-правила" as Rules <<функции>> {
+    Summarize(results) : Summary
+    Flips(seq) : int
+    FlakyScore(seq) : float64
+    IsFlaky(seq, cfg) : bool
+    Classify(history, cur, cfg) : Classification
+    ComputeRunVerdict(results, classes) : Verdict
+    ComputeBuildVerdict(runs) : Verdict
+    Analyze(rep, history, cfg) : RunAnalysis
+    PlatformsDiffer(statuses) : bool
+  }
+  class "Доменные ошибки" as Errors <<errors>> {
+    ErrValidation + ValidationError{Fields}
+    ErrRunExists + RunExistsError{RunID}
+    ErrNotFound
+  }
+}
+Report *-- "1..5000" TestResult
+Report ..> RunKey
+TestResult --> Status
+Build "1" o-- "*" Run
+Run --> Summary
+Run --> Verdict
+RunAnalysis --> Summary
+RunAnalysis --> Verdict
+RunAnalysis --> Classification
+Rules ..> Report
+Rules ..> RunAnalysis
+Rules ..> AnalysisConfig
+Rules -[hidden]down- Errors
+Test -[hidden]right- Build
+@enduml

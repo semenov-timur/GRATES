@@ -1,0 +1,43 @@
+@startuml sequence-ingest
+!include _style.iuml
+autonumber
+actor "Сервер CI" as CI
+participant "Middleware\n(журнал, recover, лимит)" as MW
+participant "httpapi.Handler" as API
+participant "usecase.IngestReport" as UC
+participant "domain" as D
+participant "postgres.Store" as DB
+database "PostgreSQL" as PG
+
+CI -> MW : POST /api/v1/reports\n(JSON или JUnit XML)
+MW -> API : postReport(w, r)
+API -> API : выбор разбора по Content-Type\n→ domain.Report
+alt формат неверный
+  API --> CI : 400 invalid_json / invalid_xml,\n413, 415
+end
+API -> UC : Execute(ctx, report)
+UC -> D : report.Validate()
+alt нарушены правила
+  D --> UC : ValidationError
+  UC --> API : ошибка
+  API --> CI : 400 validation_failed + details
+end
+UC -> D : report.Normalized()
+UC -> DB : PreviousStatuses(ctx, key, build, окно, тесты)
+DB -> PG : SELECT ... row_number() OVER (...)
+PG --> DB : статусы
+DB --> UC : история по тестам
+UC -> D : Analyze(report, история, пороги)
+D --> UC : RunAnalysis\n(сводка, классификации, вердикт)
+UC -> DB : SaveRun(ctx, report, analysis)
+DB -> PG : BEGIN; сборка; прогон; тесты;\nCOPY результатов; COMMIT
+alt прогон уже существует
+  DB --> UC : RunExistsError{RunID}
+  UC --> API : ошибка
+  API --> CI : 409 run_already_exists + run_id
+else успешно
+  DB --> UC : SavedRun
+  UC --> API : IngestResult
+  API --> CI : 201: run_id, summary, verdict, analysis
+end
+@enduml

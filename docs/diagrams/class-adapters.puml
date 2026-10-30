@@ -1,0 +1,66 @@
+@startuml class-adapters
+!include _style.iuml
+left to right direction
+package "internal/usecase (порты и сценарии)" as UC {
+  interface ReportStore
+  interface HistoryReader
+  interface FlakyReader
+  interface BuildReader
+  interface RunReader
+  interface TestReader
+  class IngestReport
+  class "ListBuilds, GetBuild, GetRun,\nGetTestHistory, ListFlaky,\nGetPlatformMatrix" as PageUC
+}
+package "internal/adapter/httpapi" {
+  interface ReportIngester {
+    Execute(ctx, rep)
+  }
+  class "Handler" as ApiHandler {
+    Register(mux)
+    postReport(w, r)
+    writeFailure(w, err)
+  }
+  class "reportRequest, reportResponse,\nerrorResponse" as Dto <<DTO>>
+  class "junit.go" as Junit <<разбор>> {
+    decodeJUnitReport(body, query)
+    junitSuite, junitCase, junitProblem
+  }
+}
+package "internal/adapter/web" {
+  class "Handler" as WebHandler {
+    Register(mux)
+    builds, build, matrix,
+    run, test, flaky, notFound
+    render(w, status, name, data)
+  }
+  class UseCases {
+    ListBuilds, GetBuild, GetRun
+    GetTestHistory, ListFlaky, GetMatrix
+  }
+  class "View-модели" as Views <<презентеры>> {
+    buildsPage, buildPage, matrixPage
+    runPage, testPage, flakyPage
+    verdictView, statusView, classView
+  }
+}
+package "internal/adapter/postgres" {
+  class Store {
+    SaveRun, PreviousStatuses
+    RecentStatuses, ListBuilds, ...
+    (весь SQL проекта)
+  }
+}
+ApiHandler --> ReportIngester
+ApiHandler ..> Dto
+ApiHandler ..> Junit
+IngestReport ..|> ReportIngester
+WebHandler --> UseCases
+WebHandler ..> Views
+UseCases --> PageUC
+Store ..|> ReportStore
+Store ..|> HistoryReader
+Store ..|> FlakyReader
+Store ..|> BuildReader
+Store ..|> RunReader
+Store ..|> TestReader
+@enduml

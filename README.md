@@ -6,6 +6,10 @@ CI-сервер присылает отчёты о прогонах автоте
 
 > Курсовая работа по дисциплине «Разработка серверных частей интернет-ресурсов», РТУ МИРЭА.
 
+![Страница сборки](docs/screenshots/build.png)
+
+Другие снимки: [список сборок](docs/screenshots/builds.png), [матрица платформ](docs/screenshots/matrix.png), [история теста](docs/screenshots/test.png), [нестабильные тесты](docs/screenshots/flaky.png), [прогон](docs/screenshots/run.png), [телефон](docs/screenshots/mobile.png). Схемы архитектуры — в [docs/diagrams](docs/diagrams), сценарий демонстрации — в [docs/demo.md](docs/demo.md).
+
 ## Требования
 
 - Go 1.22+ (проект собирается на 1.27)
@@ -193,7 +197,7 @@ internal/emulator/       генератор отчётов для имитато
 internal/infra/          конфиг, подключение к БД и миграции, HTTP-сервер
 migrations/              SQL-миграции (встраиваются в бинарник)
 web/                     шаблоны и CSS (встраиваются в бинарник)
-docs/                    решения, отчёт, примеры, материалы курсовой
+docs/                    отчёт, решения, схемы, снимки экрана, примеры, сценарий демо
 ```
 
 Архитектура — Clean Architecture; обоснование решений — в [docs/decisions.md](docs/decisions.md).

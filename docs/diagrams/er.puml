@@ -1,0 +1,48 @@
+@startuml er
+!include _style.iuml
+hide circle
+entity builds {
+  * id : BIGSERIAL <<PK>>
+  --
+  * project : TEXT
+  * branch : TEXT
+  * number : INTEGER CHECK (> 0)
+  * created_at : TIMESTAMPTZ
+  UNIQUE (project, branch, number)
+}
+entity runs {
+  * id : BIGSERIAL <<PK>>
+  --
+  * build_id : BIGINT <<FK>>
+  * platform : TEXT
+  * config : TEXT
+  started_at : TIMESTAMPTZ
+  finished_at : TIMESTAMPTZ
+  * received_at : TIMESTAMPTZ
+  * total, passed, failed, skipped : INTEGER
+  * verdict : TEXT CHECK (green, yellow, red)
+  UNIQUE (build_id, platform, config)
+}
+entity tests {
+  * id : BIGSERIAL <<PK>>
+  --
+  * project : TEXT
+  * name : TEXT
+  UNIQUE (project, name)
+}
+entity test_results {
+  * id : BIGSERIAL <<PK>>
+  --
+  * run_id : BIGINT <<FK>>
+  * test_id : BIGINT <<FK>>
+  * status : TEXT CHECK (passed, failed, skipped)
+  duration_ms : INTEGER CHECK (>= 0)
+  error_message : TEXT
+  classification : TEXT CHECK (stable, regression,
+    still_failing, fixed, flaky, skipped)
+  UNIQUE (run_id, test_id)
+}
+builds ||--o{ runs : "ON DELETE CASCADE"
+runs ||--o{ test_results : "ON DELETE CASCADE"
+tests ||--o{ test_results
+@enduml

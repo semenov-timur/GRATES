@@ -214,6 +214,9 @@ section > h2:first-child { margin-top: 28px; }
 .table th.num { text-align: right; }
 
 .error-text {
+  /* Без минимальной ширины на телефоне колонка сжимается до нескольких
+     символов и строка таблицы растёт в высоту; пусть лучше таблица прокручивается. */
+  min-width: 260px;
   margin: 0;
   max-height: 9em;
   overflow: auto;

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 760" width="1650" height="1140" font-family="DejaVu Sans, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#111"/>
+    </marker>
+  </defs>
+  <rect width="1100" height="760" fill="#fff"/>
+  <circle cx="380" cy="380" r="360" fill="#f2f2f2" stroke="#111" stroke-width="2"/>
+  <circle cx="380" cy="380" r="265" fill="#e0e0e0" stroke="#111" stroke-width="2"/>
+  <circle cx="380" cy="380" r="170" fill="#cccccc" stroke="#111" stroke-width="2"/>
+  <circle cx="380" cy="380" r="85"  fill="#b3b3b3" stroke="#111" stroke-width="2"/>
+  <g text-anchor="middle" fill="#111" font-weight="700" font-size="17">
+    <text x="380" y="58">Фреймворки и драйверы</text>
+    <text x="380" y="150">Адаптеры интерфейсов</text>
+    <text x="380" y="245">Сценарии</text>
+    <text x="380" y="375">Сущности</text>
+  </g>
+  <g text-anchor="middle" fill="#111" font-size="14">
+    <text x="380" y="82">net/http, PostgreSQL, Docker, cmd/server, infra/*</text>
+    <text x="380" y="174">httpapi, web, postgres</text>
+    <text x="380" y="268">usecase: сценарии и порты</text>
+    <text x="380" y="398">domain</text>
+  </g>
+  <g stroke="#111" stroke-width="2.2" fill="none" marker-end="url(#a)">
+    <path d="M80 520 L205 460"/>
+    <path d="M165 590 L262 515"/>
+    <path d="M300 590 L345 470"/>
+  </g>
+  <g font-size="15" fill="#111">
+    <text x="770" y="60" font-weight="700">Сущности — internal/domain</text>
+    <text x="770" y="84">Отчёт, сборка, прогон, вердикт</text>
+    <text x="770" y="106">Проверка отчёта, классификация,</text>
+    <text x="770" y="128">flaky-score, вердикты</text>
+    <text x="770" y="184" font-weight="700">Сценарии — internal/usecase</text>
+    <text x="770" y="208">IngestReport, ListBuilds, GetBuild,</text>
+    <text x="770" y="230">GetRun, GetTestHistory, ListFlaky,</text>
+    <text x="770" y="252">GetPlatformMatrix; порты хранилища</text>
+    <text x="770" y="308" font-weight="700">Адаптеры — internal/adapter</text>
+    <text x="770" y="332">httpapi: JSON и JUnit XML от CI</text>
+    <text x="770" y="354">web: HTML-страницы, view-модели</text>
+    <text x="770" y="376">postgres: реализация портов на SQL</text>
+    <text x="770" y="432" font-weight="700">Инфраструктура — infra, cmd</text>
+    <text x="770" y="456">Конфигурация, пул БД, миграции,</text>
+    <text x="770" y="478">HTTP-сервер, middleware,</text>
+    <text x="770" y="500">точка сборки зависимостей</text>
+    <path d="M770 556 L830 556" stroke="#111" stroke-width="2.2" marker-end="url(#a)"/>
+    <text x="842" y="552">зависимости в исходном коде</text>
+    <text x="842" y="574">направлены только внутрь</text>
+  </g>
+</svg>
