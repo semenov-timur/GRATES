@@ -3,7 +3,9 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -14,6 +16,11 @@ const (
 	MinResults     = 1
 	MaxResults     = 5000
 	MaxErrorLen    = 10000
+	// Номер сборки и длительность хранятся как 32-битные целые. Значение
+	// сверх предела — ошибка в отчёте, и CI должен узнать об этом как о
+	// некорректных данных, а не получить 500 от БД.
+	MaxBuildNumber = math.MaxInt32
+	MaxDurationMs  = math.MaxInt32
 )
 
 // namePattern — допустимые символы в проекте, ветке, платформе и
@@ -67,6 +74,8 @@ func (r Report) Validate() error {
 
 	if r.BuildNumber <= 0 {
 		v.add("build_number", "должен быть целым числом больше 0")
+	} else if r.BuildNumber > MaxBuildNumber {
+		v.add("build_number", fmt.Sprintf("не больше %d", MaxBuildNumber))
 	}
 	if r.StartedAt != nil && r.FinishedAt != nil && r.StartedAt.After(*r.FinishedAt) {
 		v.add("finished_at", "не может быть раньше started_at")
@@ -84,6 +93,9 @@ func (r Report) Validate() error {
 			v.add(field+".test", "обязательное поле")
 		case n > MaxTestNameLen:
 			v.add(field+".test", fmt.Sprintf("не длиннее %d символов", MaxTestNameLen))
+		case strings.ContainsRune(res.Test, 0):
+			// PostgreSQL не хранит NUL в тексте.
+			v.add(field+".test", "недопустимый символ NUL")
 		default:
 			if j, dup := firstIndex[res.Test]; dup {
 				v.add(field+".test", fmt.Sprintf("тест %q уже есть в results[%d]", res.Test, j))
@@ -97,6 +109,8 @@ func (r Report) Validate() error {
 		}
 		if res.DurationMs != nil && *res.DurationMs < 0 {
 			v.add(field+".duration_ms", "не может быть отрицательной")
+		} else if res.DurationMs != nil && *res.DurationMs > MaxDurationMs {
+			v.add(field+".duration_ms", fmt.Sprintf("не больше %d", MaxDurationMs))
 		}
 	}
 
@@ -129,15 +143,16 @@ func (v *validator) err() error {
 	return &ValidationError{Fields: v.fields}
 }
 
-// Normalized возвращает копию отчёта, в которой слишком длинные тексты
-// ошибок обрезаны до MaxErrorLen символов с пометкой. Отказывать из-за
-// длинного стектрейса не нужно, а хранить мегабайты текста — тоже.
-// Исходный отчёт не изменяется.
+// Normalized возвращает копию отчёта с приведёнными к хранимому виду текстами
+// ошибок: символы NUL (бинарный мусор в выводе теста, PostgreSQL их не хранит)
+// удалены, слишком длинные тексты обрезаны до MaxErrorLen символов с пометкой.
+// Отказывать из-за содержимого стектрейса не нужно, а хранить мегабайты
+// текста — тоже. Исходный отчёт не изменяется.
 func (r Report) Normalized() Report {
 	results := make([]TestResult, len(r.Results))
 	copy(results, r.Results)
 	for i := range results {
-		results[i].Error = truncateError(results[i].Error)
+		results[i].Error = truncateError(strings.ReplaceAll(results[i].Error, "\x00", ""))
 	}
 	r.Results = results
 	return r

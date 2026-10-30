@@ -43,6 +43,9 @@ func TestValidate(t *testing.T) {
 		{name: "ровно 100 символов в имени", modify: func(r *Report) { r.Project = strings.Repeat("a", 100) }},
 		{name: "ровно 5000 результатов", modify: func(r *Report) { r.Results = results(5000) }},
 		{name: "нулевая длительность", modify: func(r *Report) { r.Results[0].DurationMs = ptr(0) }},
+		{name: "предельный номер сборки", modify: func(r *Report) { r.BuildNumber = MaxBuildNumber }},
+		{name: "предельная длительность", modify: func(r *Report) { r.Results[0].DurationMs = ptr(MaxDurationMs) }},
+		{name: "NUL в тексте ошибки не повод для отказа", modify: func(r *Report) { r.Results[0].Error = "a\x00b" }},
 		{name: "кириллица в имени теста допустима", modify: func(r *Report) { r.Results[0].Test = "Меню.Открывается" }},
 
 		{name: "пустой проект", modify: func(r *Report) { r.Project = "" }, wantFields: []string{"project"}},
@@ -51,6 +54,9 @@ func TestValidate(t *testing.T) {
 		{name: "кириллица в конфигурации", modify: func(r *Report) { r.Config = "Отладка" }, wantFields: []string{"config"}},
 		{name: "номер сборки 0", modify: func(r *Report) { r.BuildNumber = 0 }, wantFields: []string{"build_number"}},
 		{name: "отрицательный номер сборки", modify: func(r *Report) { r.BuildNumber = -5 }, wantFields: []string{"build_number"}},
+		{name: "номер сборки больше предела", modify: func(r *Report) { r.BuildNumber = MaxBuildNumber + 1 }, wantFields: []string{"build_number"}},
+		{name: "длительность больше предела", modify: func(r *Report) { r.Results[0].DurationMs = ptr(MaxDurationMs + 1) }, wantFields: []string{"results[0].duration_ms"}},
+		{name: "NUL в имени теста", modify: func(r *Report) { r.Results[0].Test = "A\x00B" }, wantFields: []string{"results[0].test"}},
 		{name: "начало позже окончания", modify: func(r *Report) {
 			r.StartedAt, r.FinishedAt = ptr(t0.Add(time.Second)), &t0
 		}, wantFields: []string{"finished_at"}},
@@ -131,5 +137,17 @@ func TestNormalizedKeepsExactLimit(t *testing.T) {
 	r.Results[0].Error = strings.Repeat("a", MaxErrorLen)
 	if got := r.Normalized().Results[0].Error; got != r.Results[0].Error {
 		t.Error("сообщение ровно на границе не должно обрезаться")
+	}
+}
+
+func TestNormalizedRemovesNUL(t *testing.T) {
+	r := validReport()
+	r.Results[0].Error = "a\x00b\x00"
+
+	if got := r.Normalized().Results[0].Error; got != "ab" {
+		t.Errorf("после нормализации %q", got)
+	}
+	if r.Results[0].Error != "a\x00b\x00" {
+		t.Error("Normalized изменил исходный отчёт")
 	}
 }
